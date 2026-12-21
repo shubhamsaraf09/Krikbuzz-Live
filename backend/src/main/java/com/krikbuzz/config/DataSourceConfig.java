@@ -38,7 +38,12 @@ public class DataSourceConfig {
         }
 
         String url = rawUrl.trim();
-        if (url.startsWith("jdbc:postgresql:")) {
+        if (url.startsWith("jdbc:h2:")) {
+            config.setDriverClassName("org.h2.Driver");
+            config.setJdbcUrl(url);
+            config.setUsername("sa");
+            config.setPassword("");
+        } else if (url.startsWith("jdbc:postgresql:")) {
             config.setDriverClassName("org.postgresql.Driver");
             config.setJdbcUrl(url);
         } else if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {

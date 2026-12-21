@@ -1,0 +1,23 @@
+# Test configuration. H2 in PostgreSQL mode keeps tests free of external services.
+app:
+  db:
+    url: jdbc:h2:mem:krikbuzz_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+  jwt:
+    secret: test-secret-for-krikbuzz-tests-0123456789
+    expiry-hours: 24
+
+admin:
+  email: admin@krikbuzz.test
+  password: AdminPass123!
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+
+logging:
+  level:
+    root: WARN
