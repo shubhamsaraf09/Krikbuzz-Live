@@ -1,0 +1,31 @@
+server:
+  port: ${PORT:8080}
+
+app:
+  db:
+    # Raw DATABASE_URL from the environment (postgres:// or postgresql://).
+    # When empty, DataSourceConfig falls back to an in-memory H2 database in PostgreSQL mode.
+    url: ${DATABASE_URL:}
+  jwt:
+    # JwtService fails fast at startup when this is missing or shorter than 32 characters.
+    secret: ${JWT_SECRET:}
+    expiry-hours: ${JWT_EXPIRY_HOURS:24}
+
+admin:
+  email: ${ADMIN_EMAIL:}
+  password: ${ADMIN_PASSWORD:}
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+
+logging:
+  level:
+    root: INFO
