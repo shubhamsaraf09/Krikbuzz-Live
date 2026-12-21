@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -18,6 +19,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/**
+ * Route rules (same origin, no CORS):
+ * public  - GET /api/health, /api/auth/**, GET /api/matches,
+ *           GET /api/matches/*\/balls, GET /api/matches/*\/leaderboard, /ws, static SPA files
+ * token   - POST /api/matches/*\/predictions, .../chat, .../ask
+ * admin   - POST /api/matches/*\/simulate
+ * Missing or invalid token gives 401. A fan on an admin route gives 403.
+ */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
@@ -40,9 +49,22 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // Public endpoints
                         .requestMatchers("/api/health").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/matches",
+                                "/api/matches/*/balls",
+                                "/api/matches/*/leaderboard").permitAll()
+                        .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/", "/index.html", "/favicon.ico", "/assets/**").permitAll()
+                        // Admin only
+                        .requestMatchers(HttpMethod.POST, "/api/matches/*/simulate").hasRole("ADMIN")
+                        // Fan features that need a valid token
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/matches/*/predictions",
+                                "/api/matches/*/chat",
+                                "/api/matches/*/ask").authenticated()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, e) ->
