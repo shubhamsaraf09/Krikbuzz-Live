@@ -10,6 +10,11 @@ app:
     # JwtService fails fast at startup when this is missing or shorter than 32 characters.
     secret: ${JWT_SECRET:}
     expiry-hours: ${JWT_EXPIRY_HOURS:24}
+  simulator:
+    # One ball every 3 s for match "demo". Tests use a fast interval.
+    tick-ms: ${SIM_TICK_MS:3000}
+    seed: ${SIM_SEED:20260101}
+    enabled: ${SIM_ENABLED:true}
 
 admin:
   email: ${ADMIN_EMAIL:}

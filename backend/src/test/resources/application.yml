@@ -5,6 +5,11 @@ app:
   jwt:
     secret: test-secret-for-krikbuzz-tests-0123456789
     expiry-hours: 24
+  simulator:
+    # Fast interval so simulator tests finish quickly.
+    tick-ms: 50
+    seed: 12345
+    enabled: true
 
 admin:
   email: admin@krikbuzz.test
