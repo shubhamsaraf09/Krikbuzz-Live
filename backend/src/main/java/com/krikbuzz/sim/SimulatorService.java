@@ -139,6 +139,9 @@ public class SimulatorService {
                     Ball saved = ballRepository.save(nextBall());
                     ballPublisher.publish(BallView.from(saved));
                 } catch (RuntimeException ex) {
+                    // The in-memory state may have advanced before the failure.
+                    // Rebuild from stored balls on the next tick so state and DB never drift.
+                    initialized = false;
                     log.warn("Simulator tick failed for match {}: {}", matchId, ex.getMessage());
                 }
             }
