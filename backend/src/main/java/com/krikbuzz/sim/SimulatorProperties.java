@@ -10,8 +10,11 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.simulator")
 public class SimulatorProperties {
 
-    /** Delay between balls per match, in milliseconds. Default 3000 (one ball every 3 s). */
-    private long tickMs = 3000;
+    /**
+     * Time between balls per match, in milliseconds. Default 2500, so with database
+     * latency a ball is still stored at least every 3 s.
+     */
+    private long tickMs = 2500;
 
     /** Seed for the deterministic ball distribution. */
     private long seed = 20260101L;

@@ -98,7 +98,8 @@ public class SimulatorService {
             previous.cancel(false);
         }
         MatchRunner runner = new MatchRunner(matchId, lock);
-        ScheduledFuture<?> task = scheduler.scheduleWithFixedDelay(
+        // Fixed rate: DB latency does not push the next ball later than tick-ms.
+        ScheduledFuture<?> task = scheduler.scheduleAtFixedRate(
                 runner::tick, 0, properties.getTickMs(), TimeUnit.MILLISECONDS);
         tasks.put(matchId, task);
         log.info("Simulator started for match {}", matchId);

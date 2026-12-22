@@ -11,8 +11,8 @@ app:
     secret: ${JWT_SECRET:}
     expiry-hours: ${JWT_EXPIRY_HOURS:24}
   simulator:
-    # One ball every 3 s for match "demo". Tests use a fast interval.
-    tick-ms: ${SIM_TICK_MS:3000}
+    # A ball at least every 3 s (2500 ms period leaves room for DB latency).
+    tick-ms: ${SIM_TICK_MS:2500}
     seed: ${SIM_SEED:20260101}
     enabled: ${SIM_ENABLED:true}
 
