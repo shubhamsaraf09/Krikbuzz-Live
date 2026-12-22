@@ -10,6 +10,10 @@ app:
     tick-ms: 50
     seed: 12345
     enabled: true
+  retention:
+    # Do not run the hourly cleanup on its own during tests; tests call prune().
+    initial-delay-ms: 3600000
+    keep-innings: 3
 
 admin:
   email: admin@krikbuzz.test

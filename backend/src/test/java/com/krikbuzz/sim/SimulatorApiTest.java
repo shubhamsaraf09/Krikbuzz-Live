@@ -44,6 +44,9 @@ class SimulatorApiTest {
     @Autowired
     BallRepository ballRepository;
 
+    @Autowired
+    RetentionService retentionService;
+
     private String freshMatchId(String prefix) {
         return prefix + "-" + UUID.randomUUID();
     }
@@ -219,6 +222,33 @@ class SimulatorApiTest {
                 .andExpect(jsonPath("$.balls[0].innings").value(2))
                 .andExpect(jsonPath("$.balls[0].over").value(0))
                 .andExpect(jsonPath("$.balls[0].ballInOver").value(1));
+    }
+
+    @Test
+    void simulatorContinuesMaxSeqAfterRetentionDeletesOldInnings() throws Exception {
+        String id = freshMatchId("retain");
+        matchRepository.save(new Match(id, "Retention Sim", "live"));
+        // Four innings with 2 balls each: seq 1..8. Retention keeps innings 2, 3, 4.
+        int seq = 0;
+        for (int innings = 1; innings <= 4; innings++) {
+            for (int b = 1; b <= 2; b++) {
+                seq++;
+                ballRepository.save(ball(id, seq, innings, 0, b, 0,
+                        ExtraType.NONE, 0, false, true));
+            }
+        }
+
+        retentionService.prune();
+        assertThat(ballRepository.findMaxSeq(id)).isEqualTo(8);
+
+        startSimulator(id);
+        awaitMaxSeq(id, 9);
+
+        // The next ball must be seq 9, not 3 or 1: seq never resets after deletion.
+        mockMvc.perform(get("/api/matches/{id}/balls", id).param("since", "8"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balls[0].seq").value(9))
+                .andExpect(jsonPath("$.balls[0].innings").value(4));
     }
 
     private static Ball ball(

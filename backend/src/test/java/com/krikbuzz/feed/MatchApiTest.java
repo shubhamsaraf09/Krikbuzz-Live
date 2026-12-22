@@ -110,6 +110,28 @@ class MatchApiTest {
     }
 
     @Test
+    void ballsSinceZeroIsCappedAtTheLatest1000Balls() throws Exception {
+        String id = newMatch("cap");
+        java.util.List<Ball> balls = new java.util.ArrayList<>();
+        for (int seq = 1; seq <= 1005; seq++) {
+            balls.add(ball(id, seq, 1, (seq - 1) / 6, (seq - 1) % 6 + 1, 0,
+                    ExtraType.NONE, 0, false, true));
+        }
+        ballRepository.saveAll(balls);
+
+        mockMvc.perform(get("/api/matches/{id}/balls", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balls", hasSize(1000)))
+                .andExpect(jsonPath("$.balls[0].seq").value(6))
+                .andExpect(jsonPath("$.balls[999].seq").value(1005));
+
+        mockMvc.perform(get("/api/matches/{id}/balls", id).param("since", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balls", hasSize(1000)))
+                .andExpect(jsonPath("$.balls[0].seq").value(6));
+    }
+
+    @Test
     void unknownMatchReturns404ForBallsAndScoreboard() throws Exception {
         mockMvc.perform(get("/api/matches/does-not-exist/balls"))
                 .andExpect(status().isNotFound())

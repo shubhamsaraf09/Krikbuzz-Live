@@ -15,6 +15,11 @@ app:
     tick-ms: ${SIM_TICK_MS:2500}
     seed: ${SIM_SEED:20260101}
     enabled: ${SIM_ENABLED:true}
+  retention:
+    # Keep only the last 3 innings of balls and commentary per match. Runs hourly.
+    interval-ms: ${RETENTION_INTERVAL_MS:3600000}
+    initial-delay-ms: ${RETENTION_INITIAL_DELAY_MS:60000}
+    keep-innings: ${RETENTION_KEEP_INNINGS:3}
 
 admin:
   email: ${ADMIN_EMAIL:}

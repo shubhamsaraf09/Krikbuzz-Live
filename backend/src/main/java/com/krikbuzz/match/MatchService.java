@@ -7,6 +7,8 @@ import com.krikbuzz.scoreboard.InningsScore;
 import com.krikbuzz.scoreboard.InningsState;
 import com.krikbuzz.scoreboard.ScoreboardService;
 import com.krikbuzz.web.ApiException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Sort;
@@ -39,10 +41,20 @@ public class MatchService {
         return toView(requireMatch(matchId));
     }
 
+    /**
+     * Balls with seq > since, ascending. For since <= 0 only the latest 1000 balls
+     * are returned, so a full replay stays small after retention deletes old rows.
+     */
     @Transactional(readOnly = true)
     public List<BallView> getBallsSince(String matchId, int since) {
         requireMatch(matchId);
         int after = Math.max(since, 0);
+        if (after == 0) {
+            List<Ball> latest = new ArrayList<>(
+                    ballRepository.findTop1000ByMatchIdOrderBySeqDesc(matchId));
+            Collections.reverse(latest);
+            return latest.stream().map(BallView::from).toList();
+        }
         return ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, after)
                 .stream()
                 .map(BallView::from)
