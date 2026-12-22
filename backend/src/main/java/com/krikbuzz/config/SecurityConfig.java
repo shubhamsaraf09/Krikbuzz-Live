@@ -23,7 +23,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * Route rules (same origin, no CORS):
  * public  - GET /api/health, /api/auth/**, GET /api/matches,
  *           GET /api/matches/*\/balls, GET /api/matches/*\/scoreboard,
- *           GET /api/matches/*\/leaderboard, /ws, static SPA files
+ *           GET /api/matches/*\/leaderboard, /ws,
+ *           GET non-/api and non-/ws paths (static files and SPA fallback)
  * token   - POST /api/matches/*\/predictions, .../chat, .../ask
  * admin   - POST /api/matches/*\/simulate
  * Missing or invalid token gives 401. A fan on an admin route gives 403.
@@ -59,7 +60,9 @@ public class SecurityConfig {
                                 "/api/matches/*/scoreboard",
                                 "/api/matches/*/leaderboard").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
-                        .requestMatchers("/", "/index.html", "/favicon.ico", "/assets/**").permitAll()
+                        // Static frontend files and SPA routes (never /api or /ws)
+                        .requestMatchers(request -> "GET".equalsIgnoreCase(request.getMethod())
+                                && !isBackendPath(request.getRequestURI())).permitAll()
                         // Admin only
                         .requestMatchers(HttpMethod.POST, "/api/matches/*/simulate").hasRole("ADMIN")
                         // Fan features that need a valid token
@@ -77,6 +80,11 @@ public class SecurityConfig {
                                         HttpServletResponse.SC_FORBIDDEN, "Forbidden")))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    private static boolean isBackendPath(String uri) {
+        return uri.equals("/api") || uri.startsWith("/api/")
+                || uri.equals("/ws") || uri.startsWith("/ws/");
     }
 
     private static void writeError(
