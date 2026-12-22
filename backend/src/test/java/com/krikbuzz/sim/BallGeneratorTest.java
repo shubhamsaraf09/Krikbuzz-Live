@@ -21,12 +21,16 @@ class BallGeneratorTest {
         int wickets = 0;
         int wides = 0;
         int noballs = 0;
+        int byes = 0;
+        int legbyes = 0;
 
         for (int i = 0; i < n; i++) {
             BallGenerator.Outcome outcome = generator.next();
             switch (outcome.extraType()) {
                 case WIDE -> wides++;
                 case NOBALL -> noballs++;
+                case BYE -> byes++;
+                case LEGBYE -> legbyes++;
                 case NONE -> {
                     if (outcome.wicket()) {
                         wickets++;
@@ -53,6 +57,13 @@ class BallGeneratorTest {
             } else {
                 assertThat(outcome.legalBall()).isTrue();
             }
+            if (outcome.extraType() == ExtraType.BYE || outcome.extraType() == ExtraType.LEGBYE) {
+                assertThat(outcome.legalBall()).isTrue();
+                assertThat(outcome.runs()).isZero();
+                assertThat(outcome.extraRuns()).isEqualTo(1);
+                assertThat(outcome.wicket()).isFalse();
+                assertThat(outcome.wicketKind()).isNull();
+            }
             if (outcome.wicket()) {
                 assertThat(outcome.wicketKind()).isNotBlank();
                 assertThat(outcome.runs()).isZero();
@@ -61,14 +72,16 @@ class BallGeneratorTest {
             }
         }
 
-        assertThat(dots / (double) n).isBetween(0.33, 0.37);    // ~35%
-        assertThat(ones / (double) n).isBetween(0.28, 0.32);    // ~30%
+        assertThat(dots / (double) n).isBetween(0.30, 0.34);    // ~32%
+        assertThat(ones / (double) n).isBetween(0.27, 0.31);    // ~29%
         assertThat(twos / (double) n).isBetween(0.065, 0.095);  // ~8%
         assertThat(fours / (double) n).isBetween(0.10, 0.14);   // ~12%
         assertThat(sixes / (double) n).isBetween(0.035, 0.065); // ~5%
         assertThat(wickets / (double) n).isBetween(0.035, 0.065); // ~5%
         assertThat(wides / (double) n).isBetween(0.02, 0.04);   // ~3%
         assertThat(noballs / (double) n).isBetween(0.012, 0.028); // ~2%
+        assertThat(byes / (double) n).isBetween(0.02, 0.04);    // ~3%
+        assertThat(legbyes / (double) n).isBetween(0.005, 0.015); // ~1%
     }
 
     @Test

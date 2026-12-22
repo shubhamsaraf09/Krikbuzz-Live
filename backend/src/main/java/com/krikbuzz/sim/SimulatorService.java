@@ -174,7 +174,9 @@ public class SimulatorService {
             int overNumber = state.over();
             int ballInOver = state.ballInOver();
             BallGenerator.Outcome outcome = generator.next();
-            String batter = BATTERS[Math.floorMod(innings * 2 + overNumber, BATTERS.length)];
+            // After each wicket a new batter comes in. Derived from stored wickets so a
+            // rebuild after restart picks the same batter.
+            String batter = BATTERS[Math.floorMod(innings * 2 + state.wickets(), BATTERS.length)];
             String bowler = BOWLERS[Math.floorMod(innings + overNumber, BOWLERS.length)];
             Ball ball = new Ball(
                     matchId,

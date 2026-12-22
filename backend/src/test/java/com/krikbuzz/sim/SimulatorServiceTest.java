@@ -96,4 +96,51 @@ class SimulatorServiceTest {
             service.shutdown();
         }
     }
+
+    @Test
+    void newBatterComesInAfterAWicket() {
+        long seed = 99L;
+        String matchId = null;
+        for (int i = 0; i < 10_000; i++) {
+            String candidate = "wicket-" + i;
+            if (new BallGenerator(seed + candidate.hashCode()).next().wicket()) {
+                matchId = candidate;
+                break;
+            }
+        }
+        assertThat(matchId).isNotNull();
+
+        BallRepository ballRepository = mock(BallRepository.class);
+        MatchRepository matchRepository = mock(MatchRepository.class);
+        BallPublisher publisher = mock(BallPublisher.class);
+        SimulatorProperties properties = new SimulatorProperties();
+        properties.setTickMs(10);
+        properties.setSeed(seed);
+
+        when(matchRepository.existsById(matchId)).thenReturn(true);
+        when(ballRepository.findTopByMatchIdOrderBySeqDesc(matchId)).thenReturn(Optional.empty());
+        AtomicInteger maxSeq = new AtomicInteger();
+        when(ballRepository.findMaxSeq(matchId)).thenAnswer(invocation -> maxSeq.get());
+        when(ballRepository.save(any(Ball.class))).thenAnswer(invocation -> {
+            Ball ball = invocation.getArgument(0);
+            maxSeq.set(ball.getSeq());
+            return ball;
+        });
+
+        SimulatorService service =
+                new SimulatorService(ballRepository, matchRepository, publisher, properties);
+        try {
+            service.startOrReset(matchId);
+            ArgumentCaptor<BallView> captor = ArgumentCaptor.forClass(BallView.class);
+            verify(publisher, timeout(2000).atLeast(2)).publish(captor.capture());
+
+            BallView first = captor.getAllValues().get(0);
+            BallView second = captor.getAllValues().get(1);
+            assertThat(first.wicket()).isTrue();
+            assertThat(first.wicketKind()).isNotBlank();
+            assertThat(second.batter()).isNotEqualTo(first.batter());
+        } finally {
+            service.shutdown();
+        }
+    }
 }
