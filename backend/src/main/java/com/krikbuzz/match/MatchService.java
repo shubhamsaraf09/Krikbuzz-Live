@@ -61,6 +61,13 @@ public class MatchService {
                 .toList();
     }
 
+    /** Current latest seq for a match, or 0 when the match has no balls. */
+    @Transactional(readOnly = true)
+    public int latestSeq(String matchId) {
+        requireMatch(matchId);
+        return ballRepository.findMaxSeq(matchId);
+    }
+
     private Match requireMatch(String matchId) {
         return matchRepository.findById(matchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Match not found"));

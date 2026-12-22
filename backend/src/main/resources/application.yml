@@ -20,6 +20,10 @@ app:
     interval-ms: ${RETENTION_INTERVAL_MS:3600000}
     initial-delay-ms: ${RETENTION_INITIAL_DELAY_MS:60000}
     keep-innings: ${RETENTION_KEEP_INNINGS:3}
+  ws:
+    # Protocol ping frame sent by the hub when a client is idle for this long.
+    # Keeps Render and proxies from closing idle WebSocket connections.
+    ping-interval-ms: ${WS_PING_INTERVAL_MS:25000}
 
 admin:
   email: ${ADMIN_EMAIL:}
