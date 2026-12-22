@@ -15,7 +15,9 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>Accepts "postgres://" / "postgresql://" URLs (Neon style, with or without
  * credentials and query parameters) and already-formed "jdbc:postgresql://" URLs.
- * When the value is empty, uses in-memory H2 in PostgreSQL mode for local dev.</p>
+ * When the value is empty, uses in-memory H2 in PostgreSQL mode for local dev.
+ * When PORT is set (a hosting platform such as Render) and DATABASE_URL is empty,
+ * startup fails instead of silently using an in-memory database.</p>
  */
 @Configuration
 public class DataSourceConfig {
@@ -24,12 +26,19 @@ public class DataSourceConfig {
             "jdbc:h2:mem:krikbuzz;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
     @Bean
-    public DataSource dataSource(@Value("${app.db.url:}") String rawUrl) {
+    public DataSource dataSource(
+            @Value("${app.db.url:}") String rawUrl,
+            @Value("${PORT:}") String port) {
         HikariConfig config = new HikariConfig();
         config.setPoolName("krikbuzz-pool");
         config.setMaximumPoolSize(5);
 
         if (rawUrl == null || rawUrl.isBlank()) {
+            if (port != null && !port.isBlank()) {
+                throw new IllegalStateException(
+                        "PORT is set but DATABASE_URL is empty. Refusing to start with "
+                                + "in-memory H2 in production. Set DATABASE_URL to the Postgres URL.");
+            }
             config.setDriverClassName("org.h2.Driver");
             config.setJdbcUrl(H2_URL);
             config.setUsername("sa");
