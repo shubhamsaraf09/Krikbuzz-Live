@@ -1,0 +1,72 @@
+package com.krikbuzz.match;
+
+import com.krikbuzz.feed.Ball;
+import com.krikbuzz.feed.BallRepository;
+import com.krikbuzz.feed.BallView;
+import com.krikbuzz.scoreboard.InningsScore;
+import com.krikbuzz.scoreboard.InningsState;
+import com.krikbuzz.scoreboard.ScoreboardService;
+import com.krikbuzz.web.ApiException;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Read side of matches: match list, ball feed and current scoreboard.
+ */
+@Service
+public class MatchService {
+
+    private final MatchRepository matchRepository;
+    private final BallRepository ballRepository;
+
+    public MatchService(MatchRepository matchRepository, BallRepository ballRepository) {
+        this.matchRepository = matchRepository;
+        this.ballRepository = ballRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MatchView> listMatches() {
+        Sort sort = Sort.by("createdAt").ascending().and(Sort.by("id").ascending());
+        return matchRepository.findAll(sort).stream().map(this::toView).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public MatchView getMatchView(String matchId) {
+        return toView(requireMatch(matchId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<BallView> getBallsSince(String matchId, int since) {
+        requireMatch(matchId);
+        int after = Math.max(since, 0);
+        return ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, after)
+                .stream()
+                .map(BallView::from)
+                .toList();
+    }
+
+    private Match requireMatch(String matchId) {
+        return matchRepository.findById(matchId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Match not found"));
+    }
+
+    private MatchView toView(Match match) {
+        InningsScore scoreboard = currentScore(match.getId());
+        return new MatchView(match.getId(), match.getTitle(), match.getStatus(), scoreboard);
+    }
+
+    private InningsScore currentScore(String matchId) {
+        Optional<Ball> lastBall = ballRepository.findTopByMatchIdOrderBySeqDesc(matchId);
+        if (lastBall.isEmpty()) {
+            return new InningsState(1).toScore();
+        }
+        int innings = lastBall.get().getInnings();
+        List<Ball> inningsBalls =
+                ballRepository.findByMatchIdAndInningsOrderBySeqAsc(matchId, innings);
+        return ScoreboardService.score(innings, inningsBalls);
+    }
+}

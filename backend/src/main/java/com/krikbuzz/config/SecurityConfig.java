@@ -22,7 +22,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * Route rules (same origin, no CORS):
  * public  - GET /api/health, /api/auth/**, GET /api/matches,
- *           GET /api/matches/*\/balls, GET /api/matches/*\/leaderboard, /ws, static SPA files
+ *           GET /api/matches/*\/balls, GET /api/matches/*\/scoreboard,
+ *           GET /api/matches/*\/leaderboard, /ws, static SPA files
  * token   - POST /api/matches/*\/predictions, .../chat, .../ask
  * admin   - POST /api/matches/*\/simulate
  * Missing or invalid token gives 401. A fan on an admin route gives 403.
@@ -55,6 +56,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/matches",
                                 "/api/matches/*/balls",
+                                "/api/matches/*/scoreboard",
                                 "/api/matches/*/leaderboard").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/", "/index.html", "/favicon.ico", "/assets/**").permitAll()
