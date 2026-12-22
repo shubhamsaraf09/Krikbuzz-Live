@@ -77,14 +77,18 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
 
             @Override
             public void close(int code, String reason) {
-                try {
-                    if (decorated.isOpen()) {
-                        decorated.close(new CloseStatus(code, truncateReason(reason)));
+                // Async: a slow client's close frame must never block the thread that
+                // detected it (for example the simulator's publish thread).
+                Thread.startVirtualThread(() -> {
+                    try {
+                        if (decorated.isOpen()) {
+                            decorated.close(new CloseStatus(code, truncateReason(reason)));
+                        }
+                    } catch (IOException | RuntimeException ex) {
+                        log.debug("WebSocket close failed for session {}: {}",
+                                session.getId(), ex.getMessage());
                     }
-                } catch (IOException | RuntimeException ex) {
-                    log.debug("WebSocket close failed for session {}: {}",
-                            session.getId(), ex.getMessage());
-                }
+                });
             }
         };
         Subscription subscription = matchHub.subscribe(params.matchId(), params.since(), sink);
