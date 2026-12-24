@@ -1,5 +1,6 @@
 package com.krikbuzz.match;
 
+import com.krikbuzz.commentary.CommentaryRepository;
 import com.krikbuzz.feed.Ball;
 import com.krikbuzz.feed.BallRepository;
 import com.krikbuzz.feed.BallView;
@@ -10,6 +11,7 @@ import com.krikbuzz.web.ApiException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -24,10 +26,15 @@ public class MatchService {
 
     private final MatchRepository matchRepository;
     private final BallRepository ballRepository;
+    private final CommentaryRepository commentaryRepository;
 
-    public MatchService(MatchRepository matchRepository, BallRepository ballRepository) {
+    public MatchService(
+            MatchRepository matchRepository,
+            BallRepository ballRepository,
+            CommentaryRepository commentaryRepository) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
+        this.commentaryRepository = commentaryRepository;
     }
 
     @Transactional(readOnly = true)
@@ -49,15 +56,18 @@ public class MatchService {
     public List<BallView> getBallsSince(String matchId, int since) {
         requireMatch(matchId);
         int after = Math.max(since, 0);
+        Map<Integer, String> commentary = commentaryRepository.findByMatchId(matchId);
         if (after == 0) {
             List<Ball> latest = new ArrayList<>(
                     ballRepository.findTop1000ByMatchIdOrderBySeqDesc(matchId));
             Collections.reverse(latest);
-            return latest.stream().map(BallView::from).toList();
+            return latest.stream()
+                    .map(ball -> BallView.from(ball, commentary.get(ball.getSeq())))
+                    .toList();
         }
         return ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, after)
                 .stream()
-                .map(BallView::from)
+                .map(ball -> BallView.from(ball, commentary.get(ball.getSeq())))
                 .toList();
     }
 

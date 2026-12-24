@@ -27,6 +27,12 @@ public interface MatchHub {
     void publishChat(String matchId, ChatMessageView message);
 
     /**
+     * Publish one commentary line to every subscriber of that match. Like the
+     * leaderboard it is a control message and bypasses ball replay/dedupe.
+     */
+    void publishCommentary(String matchId, int seq, String text);
+
+    /**
      * Subscribe a client to a match.
      *
      * <p>since == null: live only, starting after the current latest seq.<br>

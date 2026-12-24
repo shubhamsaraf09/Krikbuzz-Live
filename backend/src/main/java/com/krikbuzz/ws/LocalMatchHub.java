@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.chat.ChatMessageView;
 import com.krikbuzz.chat.ChatWsMessage;
+import com.krikbuzz.commentary.CommentaryMessage;
 import com.krikbuzz.feed.BallView;
 import com.krikbuzz.match.MatchService;
 import com.krikbuzz.prediction.LeaderboardEntry;
@@ -131,6 +132,25 @@ public class LocalMatchHub implements MatchHub {
         } catch (JsonProcessingException ex) {
             log.warn("Cannot serialize chat message match={} id={}: {}",
                     matchId, message.id(), ex.getMessage());
+            return;
+        }
+        for (Subscriber subscriber : state.subscribers) {
+            subscriber.onControl(json);
+        }
+    }
+
+    @Override
+    public void publishCommentary(String matchId, int seq, String text) {
+        MatchState state = matches.get(matchId);
+        if (state == null || state.subscribers.isEmpty()) {
+            return;
+        }
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(CommentaryMessage.of(seq, text));
+        } catch (JsonProcessingException ex) {
+            log.warn("Cannot serialize commentary match={} seq={}: {}",
+                    matchId, seq, ex.getMessage());
             return;
         }
         for (Subscriber subscriber : state.subscribers) {
