@@ -19,7 +19,7 @@ public class LlmProperties {
     private String geminiBaseUrl = "https://generativelanguage.googleapis.com/v1beta";
     private String moderationOrder = "groq,gemini";
     private String askOrder = "groq,gemini";
-    private String commentaryOrder = "groq,gemini";
+    private String commentaryOrder = "gemini,groq";
     private long connectTimeoutMs = 2000;
     private long moderationTimeoutMs = 2000;
     private int circuitFailureThreshold = 3;

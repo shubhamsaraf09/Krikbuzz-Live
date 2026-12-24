@@ -36,7 +36,7 @@ app:
     # Provider order per purpose: comma separated, first is tried first.
     moderation-order: ${LLM_MODERATION_ORDER:groq,gemini}
     ask-order: ${LLM_ASK_ORDER:groq,gemini}
-    commentary-order: ${LLM_COMMENTARY_ORDER:groq,gemini}
+    commentary-order: ${LLM_COMMENTARY_ORDER:gemini,groq}
     connect-timeout-ms: ${LLM_CONNECT_TIMEOUT_MS:2000}
     moderation-timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2000}
   chat:
