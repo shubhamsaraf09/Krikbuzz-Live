@@ -14,6 +14,16 @@ app:
     # Do not run the hourly cleanup on its own during tests; tests call prune().
     initial-delay-ms: 3600000
     keep-innings: 3
+  llm:
+    # Tests never call the network: no keys, and chat tests use a fake LlmClient.
+    groq-api-key: ""
+    gemini-api-key: ""
+    moderation-timeout-ms: 2000
+  chat:
+    max-messages: 5
+    window-ms: 10000
+    recent-limit: 50
+    keep-messages: 500
 
 admin:
   email: admin@krikbuzz.test

@@ -117,6 +117,28 @@ class RetentionServiceTest {
     }
 
     @Test
+    void keepsOnlyLatestFiveHundredChatMessagesPerMatch() {
+        String id = newMatch("ret-chat");
+        User fan = userRepository.save(new User(
+                "chat-" + UUID.randomUUID() + "@test.local", "not-used", "Chat Fan", Role.FAN));
+        List<Object[]> rows = new ArrayList<>();
+        for (int i = 1; i <= 505; i++) {
+            rows.add(new Object[]{id, fan.getId(), "message " + i});
+        }
+        jdbcTemplate.batchUpdate(
+                "insert into chat_messages (match_id, user_id, text) values (?, ?, ?)", rows);
+
+        retentionService.prune();
+
+        List<String> kept = jdbcTemplate.queryForList(
+                "select text from chat_messages where match_id = ? order by id",
+                String.class, id);
+        assertThat(kept).hasSize(500);
+        assertThat(kept.get(0)).isEqualTo("message 6");
+        assertThat(kept.get(499)).isEqualTo("message 505");
+    }
+
+    @Test
     void keepsEverythingWhenMatchHasThreeOrFewerInnings() {
         String id = newMatch("ret-three");
         seedBalls(id, 3, 2);
