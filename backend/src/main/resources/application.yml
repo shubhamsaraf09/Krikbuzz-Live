@@ -39,6 +39,22 @@ app:
     commentary-order: ${LLM_COMMENTARY_ORDER:gemini,groq}
     connect-timeout-ms: ${LLM_CONNECT_TIMEOUT_MS:2000}
     moderation-timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2000}
+  commentary:
+    # Bounded queue between the ball broadcast and the 2 commentary workers.
+    queue-capacity: ${COMMENTARY_QUEUE_CAPACITY:200}
+    # Token bucket: LLM commentary calls allowed per minute; templates cover the rest.
+    llm-calls-per-minute: ${COMMENTARY_LLM_CALLS_PER_MINUTE:20}
+    timeout-ms: ${COMMENTARY_TIMEOUT_MS:2000}
+    # Template backfill for recent balls without commentary: on startup and every minute.
+    backfill-interval-ms: ${COMMENTARY_BACKFILL_INTERVAL_MS:60000}
+    backfill-initial-delay-ms: ${COMMENTARY_BACKFILL_INITIAL_DELAY_MS:0}
+    backfill-recent-balls: ${COMMENTARY_BACKFILL_RECENT_BALLS:200}
+  ask:
+    max-question-length: ${ASK_MAX_QUESTION_LENGTH:300}
+    # 20 questions per minute per user or IP (sliding window, in memory).
+    rate-limit-max: ${ASK_RATE_LIMIT_MAX:20}
+    rate-limit-window-ms: ${ASK_RATE_LIMIT_WINDOW_MS:60000}
+    llm-timeout-ms: ${ASK_LLM_TIMEOUT_MS:2000}
   chat:
     # 5 messages per 10 s per user (sliding window, in memory).
     max-messages: ${CHAT_RATE_LIMIT_MAX:5}

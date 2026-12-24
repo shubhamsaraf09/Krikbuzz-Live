@@ -24,8 +24,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * public  - GET /api/health, /api/auth/**, GET /api/matches,
  *           GET /api/matches/*\/balls, GET /api/matches/*\/scoreboard,
  *           GET /api/matches/*\/leaderboard, GET /api/matches/*\/chat, /ws,
+ *           POST /api/matches/*\/ask (optional token; rate limit per user or IP),
  *           GET non-/api and non-/ws paths (static files and SPA fallback)
- * token   - POST /api/matches/*\/predictions, .../chat, .../ask
+ * token   - POST /api/matches/*\/predictions, .../chat
  * admin   - POST /api/matches/*\/simulate
  * Missing or invalid token gives 401. A fan on an admin route gives 403.
  */
@@ -63,6 +64,7 @@ public class SecurityConfig {
                                 "/api/matches/*/predictions/open").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/matches/*/predictions/mine").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/matches/*/ask").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         // Static frontend files and SPA routes (never /api or /ws)
                         .requestMatchers(request -> "GET".equalsIgnoreCase(request.getMethod())
@@ -72,8 +74,7 @@ public class SecurityConfig {
                         // Fan features that need a valid token
                         .requestMatchers(HttpMethod.POST,
                                 "/api/matches/*/predictions",
-                                "/api/matches/*/chat",
-                                "/api/matches/*/ask").authenticated()
+                                "/api/matches/*/chat").authenticated()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, e) ->
