@@ -1,6 +1,8 @@
 package com.krikbuzz.ws;
 
 import com.krikbuzz.feed.BallView;
+import com.krikbuzz.prediction.LeaderboardEntry;
+import java.util.List;
 
 /**
  * Fan-out hub for live match messages. The in-memory implementation is used now;
@@ -10,6 +12,12 @@ public interface MatchHub {
 
     /** Publish one stored ball to every subscriber of that match. Must not block. */
     void publish(BallView ball);
+
+    /**
+     * Publish a leaderboard update to every subscriber of that match. This is a
+     * control message: it has no seq and bypasses the ball replay/dedupe path.
+     */
+    void publishLeaderboard(String matchId, List<LeaderboardEntry> leaderboard);
 
     /**
      * Subscribe a client to a match.

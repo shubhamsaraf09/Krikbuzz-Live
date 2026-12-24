@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.feed.BallView;
 import com.krikbuzz.match.MatchService;
+import com.krikbuzz.prediction.LeaderboardEntry;
+import com.krikbuzz.prediction.LeaderboardMessage;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -101,6 +103,24 @@ public class LocalMatchHub implements MatchHub {
     }
 
     @Override
+    public void publishLeaderboard(String matchId, List<LeaderboardEntry> leaderboard) {
+        MatchState state = matches.get(matchId);
+        if (state == null || state.subscribers.isEmpty()) {
+            return;
+        }
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(LeaderboardMessage.of(leaderboard));
+        } catch (JsonProcessingException ex) {
+            log.warn("Cannot serialize leaderboard match={}: {}", matchId, ex.getMessage());
+            return;
+        }
+        for (Subscriber subscriber : state.subscribers) {
+            subscriber.onControl(json);
+        }
+    }
+
+    @Override
     public Subscription subscribe(String matchId, Integer since, BallSink sink) {
         MatchState state = matches.computeIfAbsent(matchId, MatchState::new);
         Subscriber subscriber = new Subscriber(state, sink);
@@ -190,6 +210,29 @@ public class LocalMatchHub implements MatchHub {
                     return;
                 }
                 lastSentSeq = seq;
+            }
+        }
+
+        /** Control messages (leaderboard) skip seq tracking and dedupe. */
+        private void onControl(String json) {
+            synchronized (lock) {
+                if (closed) {
+                    return;
+                }
+                if (!outbox.offer(json)) {
+                    closeLocked(CLOSE_SLOW_CLIENT, "Slow client");
+                }
+            }
+        }
+
+        @Override
+        public void sendLeaderboard(List<LeaderboardEntry> leaderboard) {
+            try {
+                onControl(objectMapper.writeValueAsString(
+                        LeaderboardMessage.of(leaderboard)));
+            } catch (JsonProcessingException ex) {
+                log.warn("Cannot serialize leaderboard match={}: {}",
+                        state.matchId, ex.getMessage());
             }
         }
 

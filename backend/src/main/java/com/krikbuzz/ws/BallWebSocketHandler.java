@@ -1,6 +1,7 @@
 package com.krikbuzz.ws;
 
 import com.krikbuzz.match.MatchRepository;
+import com.krikbuzz.prediction.LeaderboardService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -36,11 +37,16 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
 
     private final MatchHub matchHub;
     private final MatchRepository matchRepository;
+    private final LeaderboardService leaderboardService;
     private final Map<String, Subscription> subscriptions = new ConcurrentHashMap<>();
 
-    public BallWebSocketHandler(MatchHub matchHub, MatchRepository matchRepository) {
+    public BallWebSocketHandler(
+            MatchHub matchHub,
+            MatchRepository matchRepository,
+            LeaderboardService leaderboardService) {
         this.matchHub = matchHub;
         this.matchRepository = matchRepository;
+        this.leaderboardService = leaderboardService;
     }
 
     @Override
@@ -93,6 +99,14 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
         };
         Subscription subscription = matchHub.subscribe(params.matchId(), params.since(), sink);
         subscriptions.put(session.getId(), subscription);
+        // Send the current leaderboard once on connect (not part of ball replay).
+        try {
+            subscription.sendLeaderboard(
+                    leaderboardService.leaderboard(params.matchId(), LeaderboardService.WS_TOP));
+        } catch (RuntimeException ex) {
+            log.warn("Initial leaderboard failed for match {}: {}",
+                    params.matchId(), ex.getMessage());
+        }
     }
 
     @Override
