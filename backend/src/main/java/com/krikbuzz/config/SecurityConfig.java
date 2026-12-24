@@ -58,7 +58,10 @@ public class SecurityConfig {
                                 "/api/matches",
                                 "/api/matches/*/balls",
                                 "/api/matches/*/scoreboard",
-                                "/api/matches/*/leaderboard").permitAll()
+                                "/api/matches/*/leaderboard",
+                                "/api/matches/*/predictions/open").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/matches/*/predictions/mine").authenticated()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         // Static frontend files and SPA routes (never /api or /ws)
                         .requestMatchers(request -> "GET".equalsIgnoreCase(request.getMethod())
