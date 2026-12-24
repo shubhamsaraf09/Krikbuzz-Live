@@ -205,7 +205,7 @@ class PredictionApiTest {
     }
 
     @Test
-    void pastTooFarAheadAndInvalidOverReturn400() throws Exception {
+    void startedOrCompletedOversReturn409AndInvalidInputReturns400() throws Exception {
         String id = newMatch();
         String token = signup("Range Fan");
         // Over 0 complete, over 1 has started. Open over is 2.
@@ -214,12 +214,19 @@ class PredictionApiTest {
         }
         balls.save(ball(id, 7, 1, 1, 1, 0, ExtraType.NONE, 0, false, true));
 
-        postPredictionExpect(id, token, 1, 0, "0-5", 400); // past
+        postPredictionExpect(id, token, 1, 0, "0-5", 409); // completed over
+        postPredictionExpect(id, token, 1, 1, "0-5", 409); // started over
         postPredictionExpect(id, token, 1, 3, "0-5", 400); // too far ahead
         postPredictionExpect(id, token, 1, 20, "0-5", 400); // over > 19
         postPredictionExpect(id, token, 2, 0, "0-5", 400); // future innings
-        postPredictionExpect(id, token, 1, 1, "0-5", 409); // current over is locked
         postPredictionExpect(id, token, 1, 2, "0-5", 201); // open over
+
+        mockMvc.perform(post("/api/matches/{id}/predictions", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"innings\":1,\"over\":1,\"bucket\":\"0-5\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("over is locked"));
     }
 
     @Test
@@ -240,7 +247,9 @@ class PredictionApiTest {
 
         String token = signup("Next Innings Fan");
         postPredictionExpect(id, token, 2, 0, "6-10", 201);
-        postPredictionExpect(id, token, 1, 1, "6-10", 400);
+        // A finished over in an earlier innings is also locked.
+        postPredictionExpect(id, token, 1, 1, "6-10", 409);
+        postPredictionExpect(id, token, 1, 0, "6-10", 409);
     }
 
     @Test

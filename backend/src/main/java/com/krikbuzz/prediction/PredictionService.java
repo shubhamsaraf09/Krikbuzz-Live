@@ -22,9 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
  * - last stored ball's innings is complete: next innings, over 0;
  * - otherwise: last stored ball's over + 1.
  *
- * <p>Any over that already has a stored ball is locked (409 if it is the most
- * recent over, 400 if it is an older over). Overs after the open over are too
- * far ahead (400).</p>
+ * <p>Any over that has started or completed, in the current or an earlier
+ * innings, is locked (409 "over is locked"). Only invalid input and overs
+ * beyond the next open over return 400.</p>
  */
 @Service
 public class PredictionService {
@@ -75,22 +75,11 @@ public class PredictionService {
         int innings = request.innings();
         int over = request.over();
         OpenOver open = computeOpenOver(matchId);
-        if (innings > open.innings()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "over is too far ahead");
+        if (innings < open.innings()
+                || (innings == open.innings() && over < open.over())) {
+            throw new ApiException(HttpStatus.CONFLICT, "over is locked");
         }
-        if (innings < open.innings()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "over is in the past");
-        }
-        if (over > open.over()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "over is too far ahead");
-        }
-        if (over < open.over()) {
-            if (open.innings() == open.lastInnings() && over == open.lastOver()) {
-                throw new ApiException(HttpStatus.CONFLICT, "over is locked");
-            }
-            throw new ApiException(HttpStatus.BAD_REQUEST, "over is in the past");
-        }
-        if (!open.open()) {
+        if (innings > open.innings() || over > open.over() || !open.open()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "over is too far ahead");
         }
 
@@ -121,7 +110,7 @@ public class PredictionService {
     private OpenOver computeOpenOver(String matchId) {
         Optional<Ball> lastOpt = balls.findTopByMatchIdOrderBySeqDesc(matchId);
         if (lastOpt.isEmpty()) {
-            return new OpenOver(1, 0, true, 0, -1);
+            return new OpenOver(1, 0, true);
         }
         Ball last = lastOpt.get();
         int lastInnings = last.getInnings();
@@ -142,7 +131,7 @@ public class PredictionService {
             over = lastOver + 1;
         }
         boolean open = over >= 0 && over <= MAX_OVER;
-        return new OpenOver(innings, over, open, lastInnings, lastOver);
+        return new OpenOver(innings, over, open);
     }
 
     private void requireMatch(String matchId) {
@@ -151,8 +140,7 @@ public class PredictionService {
         }
     }
 
-    /** innings/over are the open over; lastInnings/lastOver are the last stored ball. */
-    private record OpenOver(
-            int innings, int over, boolean open, int lastInnings, int lastOver) {
+    /** innings/over are the next open over, or the first over after a finished innings. */
+    private record OpenOver(int innings, int over, boolean open) {
     }
 }
