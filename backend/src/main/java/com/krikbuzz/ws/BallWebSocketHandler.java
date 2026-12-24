@@ -1,5 +1,7 @@
 package com.krikbuzz.ws;
 
+import com.krikbuzz.chat.ChatMessageView;
+import com.krikbuzz.chat.ChatService;
 import com.krikbuzz.match.MatchRepository;
 import com.krikbuzz.prediction.LeaderboardEntry;
 import com.krikbuzz.prediction.LeaderboardService;
@@ -40,15 +42,18 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
     private final MatchHub matchHub;
     private final MatchRepository matchRepository;
     private final LeaderboardService leaderboardService;
+    private final ChatService chatService;
     private final Map<String, Subscription> subscriptions = new ConcurrentHashMap<>();
 
     public BallWebSocketHandler(
             MatchHub matchHub,
             MatchRepository matchRepository,
-            LeaderboardService leaderboardService) {
+            LeaderboardService leaderboardService,
+            ChatService chatService) {
         this.matchHub = matchHub;
         this.matchRepository = matchRepository;
         this.leaderboardService = leaderboardService;
+        this.chatService = chatService;
     }
 
     @Override
@@ -108,14 +113,22 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
             log.warn("Initial leaderboard failed for match {}: {}",
                     params.matchId(), ex.getMessage());
         }
+        // Send the last 50 chat messages on connect (oldest first, no seq).
+        List<ChatMessageView> initialChat = null;
+        try {
+            initialChat = chatService.recent(params.matchId(), ChatService.RECENT_ON_CONNECT);
+        } catch (RuntimeException ex) {
+            log.warn("Initial chat history failed for match {}: {}",
+                    params.matchId(), ex.getMessage());
+        }
         Subscription subscription = matchHub.subscribe(
-                params.matchId(), params.since(), sink, initialLeaderboard);
+                params.matchId(), params.since(), sink, initialLeaderboard, initialChat);
         subscriptions.put(session.getId(), subscription);
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        // Clients only listen in Phase 3. Chat over WS arrives in Phase 5.
+        // The socket is receive-only: chat messages are sent only via POST /chat.
     }
 
     @Override

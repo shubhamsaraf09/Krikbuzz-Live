@@ -23,7 +23,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * Route rules (same origin, no CORS):
  * public  - GET /api/health, /api/auth/**, GET /api/matches,
  *           GET /api/matches/*\/balls, GET /api/matches/*\/scoreboard,
- *           GET /api/matches/*\/leaderboard, /ws,
+ *           GET /api/matches/*\/leaderboard, GET /api/matches/*\/chat, /ws,
  *           GET non-/api and non-/ws paths (static files and SPA fallback)
  * token   - POST /api/matches/*\/predictions, .../chat, .../ask
  * admin   - POST /api/matches/*\/simulate
@@ -59,6 +59,7 @@ public class SecurityConfig {
                                 "/api/matches/*/balls",
                                 "/api/matches/*/scoreboard",
                                 "/api/matches/*/leaderboard",
+                                "/api/matches/*/chat",
                                 "/api/matches/*/predictions/open").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/matches/*/predictions/mine").authenticated()

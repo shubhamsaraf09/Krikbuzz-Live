@@ -2,6 +2,8 @@ package com.krikbuzz.ws;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.chat.ChatMessageView;
+import com.krikbuzz.chat.ChatWsMessage;
 import com.krikbuzz.feed.BallView;
 import com.krikbuzz.match.MatchService;
 import com.krikbuzz.prediction.LeaderboardEntry;
@@ -117,6 +119,25 @@ public class LocalMatchHub implements MatchHub {
         }
     }
 
+    @Override
+    public void publishChat(String matchId, ChatMessageView message) {
+        MatchState state = matches.get(matchId);
+        if (state == null || state.subscribers.isEmpty()) {
+            return;
+        }
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(ChatWsMessage.of(message));
+        } catch (JsonProcessingException ex) {
+            log.warn("Cannot serialize chat message match={} id={}: {}",
+                    matchId, message.id(), ex.getMessage());
+            return;
+        }
+        for (Subscriber subscriber : state.subscribers) {
+            subscriber.onControl(json);
+        }
+    }
+
     private String serializeLeaderboard(
             String matchId, List<LeaderboardEntry> leaderboard) {
         if (leaderboard == null) {
@@ -135,8 +156,10 @@ public class LocalMatchHub implements MatchHub {
             String matchId,
             Integer since,
             BallSink sink,
-            List<LeaderboardEntry> initialLeaderboard) {
+            List<LeaderboardEntry> initialLeaderboard,
+            List<ChatMessageView> initialChat) {
         String initialJson = serializeLeaderboard(matchId, initialLeaderboard);
+        List<String> initialChatJson = serializeChat(initialChat);
         MatchState state = matches.computeIfAbsent(matchId, MatchState::new);
         Subscriber subscriber = new Subscriber(state, sink);
         synchronized (state.lock) {
@@ -153,6 +176,10 @@ public class LocalMatchHub implements MatchHub {
                 // Queued before the sender and replay start, so it is always first.
                 subscriber.enqueueControl(initialJson);
             }
+            for (String chatJson : initialChatJson) {
+                // Recent chat history follows the leaderboard, oldest first.
+                subscriber.enqueueControl(chatJson);
+            }
             state.subscribers.add(subscriber);
         }
         executor.execute(subscriber::runSender);
@@ -161,6 +188,22 @@ public class LocalMatchHub implements MatchHub {
             executor.execute(() -> replay(subscriber, matchId, from));
         }
         return subscriber;
+    }
+
+    private List<String> serializeChat(List<ChatMessageView> initialChat) {
+        if (initialChat == null || initialChat.isEmpty()) {
+            return List.of();
+        }
+        List<String> serialized = new ArrayList<>(initialChat.size());
+        for (ChatMessageView message : initialChat) {
+            try {
+                serialized.add(objectMapper.writeValueAsString(ChatWsMessage.of(message)));
+            } catch (JsonProcessingException ex) {
+                log.warn("Cannot serialize chat message id={}: {}",
+                        message.id(), ex.getMessage());
+            }
+        }
+        return serialized;
     }
 
     private void replay(Subscriber subscriber, String matchId, int since) {

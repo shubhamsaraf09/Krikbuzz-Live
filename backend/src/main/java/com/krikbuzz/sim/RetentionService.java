@@ -1,17 +1,23 @@
 package com.krikbuzz.sim;
 
+import com.krikbuzz.chat.ChatMessage;
+import com.krikbuzz.chat.ChatMessageRepository;
+import com.krikbuzz.chat.ChatProperties;
 import com.krikbuzz.feed.BallRepository;
 import com.krikbuzz.prediction.PredictionRepository;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Keeps the database small: for each match only the last N innings (default 3)
- * of balls, their commentary and their unscored predictions are kept. Older
- * rows are deleted hourly. Scored predictions stay for the leaderboard.
+ * of balls, their commentary and their unscored predictions are kept, plus
+ * only the latest 500 chat messages. Older rows are deleted hourly. Scored
+ * predictions stay for the leaderboard.
  *
  * <p>Deleting old rows never changes the max seq of a match, so the simulator
  * still continues from max(seq) + 1 and seq never resets.</p>
@@ -23,15 +29,21 @@ public class RetentionService {
 
     private final BallRepository ballRepository;
     private final PredictionRepository predictionRepository;
+    private final ChatMessageRepository chatMessageRepository;
     private final RetentionProperties properties;
+    private final ChatProperties chatProperties;
 
     public RetentionService(
             BallRepository ballRepository,
             PredictionRepository predictionRepository,
-            RetentionProperties properties) {
+            ChatMessageRepository chatMessageRepository,
+            RetentionProperties properties,
+            ChatProperties chatProperties) {
         this.ballRepository = ballRepository;
         this.predictionRepository = predictionRepository;
+        this.chatMessageRepository = chatMessageRepository;
         this.properties = properties;
+        this.chatProperties = chatProperties;
     }
 
     @Scheduled(
@@ -55,6 +67,20 @@ public class RetentionService {
                     predictionRepository.deleteUnscoredInningsBefore(matchId, cutoffInnings);
             log.info("Retention for match {}: deleted {} balls from innings < {}, {} commentary rows and {} predictions",
                     matchId, deletedBalls, cutoffInnings, deletedCommentary, deletedPredictions);
+        }
+        int keepMessages = Math.max(1, chatProperties.getKeepMessages());
+        for (String matchId : chatMessageRepository.findMatchIdsWithMessages()) {
+            List<ChatMessage> recent = chatMessageRepository.findByMatchIdOrderByIdDesc(
+                    matchId, PageRequest.of(0, keepMessages));
+            if (recent.size() < keepMessages) {
+                continue;
+            }
+            long minKeptId = recent.get(recent.size() - 1).getId();
+            int deletedChat = chatMessageRepository.deleteByMatchIdAndIdBefore(matchId, minKeptId);
+            if (deletedChat > 0) {
+                log.info("Retention for match {}: deleted {} old chat messages",
+                        matchId, deletedChat);
+            }
         }
     }
 }

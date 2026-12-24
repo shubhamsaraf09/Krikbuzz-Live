@@ -1,5 +1,6 @@
 package com.krikbuzz.ws;
 
+import com.krikbuzz.chat.ChatMessageView;
 import com.krikbuzz.feed.BallView;
 import com.krikbuzz.prediction.LeaderboardEntry;
 import java.util.List;
@@ -20,6 +21,12 @@ public interface MatchHub {
     void publishLeaderboard(String matchId, List<LeaderboardEntry> leaderboard);
 
     /**
+     * Publish one chat message to every subscriber of that match. Like the
+     * leaderboard it has no seq and bypasses ball replay/dedupe.
+     */
+    void publishChat(String matchId, ChatMessageView message);
+
+    /**
      * Subscribe a client to a match.
      *
      * <p>since == null: live only, starting after the current latest seq.<br>
@@ -27,16 +34,29 @@ public interface MatchHub {
      * with no gaps and no duplicates.</p>
      */
     default Subscription subscribe(String matchId, Integer since, BallSink sink) {
-        return subscribe(matchId, since, sink, null);
+        return subscribe(matchId, since, sink, null, null);
     }
 
     /**
      * Same as subscribe, and sends one leaderboard message before any replayed
      * ball when initialLeaderboard is not null. It bypasses seq tracking.
      */
+    default Subscription subscribe(
+            String matchId,
+            Integer since,
+            BallSink sink,
+            List<LeaderboardEntry> initialLeaderboard) {
+        return subscribe(matchId, since, sink, initialLeaderboard, null);
+    }
+
+    /**
+     * Same as subscribe, and sends the initial leaderboard and the recent chat
+     * history (oldest first) before any replayed ball. Both bypass seq tracking.
+     */
     Subscription subscribe(
             String matchId,
             Integer since,
             BallSink sink,
-            List<LeaderboardEntry> initialLeaderboard);
+            List<LeaderboardEntry> initialLeaderboard,
+            List<ChatMessageView> initialChat);
 }
