@@ -41,7 +41,12 @@ on boot, including the seeded `demo` match.
    | `GEMINI_MODEL` | Optional (default `gemini-2.0-flash`) |
    | `LLM_MODERATION_ORDER` | Optional (default `groq,gemini`) |
    | `LLM_ASK_ORDER` | Optional (default `groq,gemini`) |
-   | `LLM_COMMENTARY_ORDER` | Optional (default `groq,gemini`) |
+   | `LLM_COMMENTARY_ORDER` | Optional (default `gemini,groq`) |
+   | `COMMENTARY_LLM_CALLS_PER_MINUTE` | Optional (default `20`; templates cover the rest) |
+   | `COMMENTARY_QUEUE_CAPACITY` | Optional (default `200`) |
+   | `COMMENTARY_TIMEOUT_MS` | Optional (default `2000`) |
+   | `ASK_RATE_LIMIT_MAX` | Optional (default `20` per minute per user or IP) |
+   | `ASK_LLM_TIMEOUT_MS` | Optional (default `2000`) |
 
    Do not set `PORT`; Render provides it and the app binds to `$PORT`.
    No frontend URL config is needed: the app uses relative URLs and derives
@@ -86,6 +91,24 @@ npx wscat -c "wss://<your-app>.onrender.com/ws?matchId=demo&since=0"
 
 You should see JSON lines with `"type":"ball"` and increasing `seq`. A ping
 frame is sent every 25 seconds when idle.
+
+## AI checks and grounding
+
+Run the provider check locally or from PowerShell in the repo root. It calls
+each configured provider once with a trivial prompt and prints only the HTTP
+status and the first 80 characters of the answer. API keys are never printed.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/llm-check.ps1
+```
+
+- **Commentary:** async bounded queue (200), 2 workers, token bucket default 20
+  LLM calls per minute, 2 s timeout, template fallback. Every ball gets a line.
+- **Ask:** `POST /api/matches/:id/ask {question}` is public (optional token),
+  returns `{"answer":"..."}`, rate limited to 20 per minute per user or IP.
+  Unsupported questions get a fixed refusal; facts come only from stored balls.
+- **Fallbacks:** with no keys or when the LLM fails/times out, templates and
+  keyword moderation still work. Tests use fake clients and no network.
 
 ## Notes
 
