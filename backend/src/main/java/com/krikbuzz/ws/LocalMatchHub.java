@@ -108,11 +108,8 @@ public class LocalMatchHub implements MatchHub {
         if (state == null || state.subscribers.isEmpty()) {
             return;
         }
-        String json;
-        try {
-            json = objectMapper.writeValueAsString(LeaderboardMessage.of(leaderboard));
-        } catch (JsonProcessingException ex) {
-            log.warn("Cannot serialize leaderboard match={}: {}", matchId, ex.getMessage());
+        String json = serializeLeaderboard(matchId, leaderboard);
+        if (json == null) {
             return;
         }
         for (Subscriber subscriber : state.subscribers) {
@@ -120,8 +117,26 @@ public class LocalMatchHub implements MatchHub {
         }
     }
 
+    private String serializeLeaderboard(
+            String matchId, List<LeaderboardEntry> leaderboard) {
+        if (leaderboard == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(LeaderboardMessage.of(leaderboard));
+        } catch (JsonProcessingException ex) {
+            log.warn("Cannot serialize leaderboard match={}: {}", matchId, ex.getMessage());
+            return null;
+        }
+    }
+
     @Override
-    public Subscription subscribe(String matchId, Integer since, BallSink sink) {
+    public Subscription subscribe(
+            String matchId,
+            Integer since,
+            BallSink sink,
+            List<LeaderboardEntry> initialLeaderboard) {
+        String initialJson = serializeLeaderboard(matchId, initialLeaderboard);
         MatchState state = matches.computeIfAbsent(matchId, MatchState::new);
         Subscriber subscriber = new Subscriber(state, sink);
         synchronized (state.lock) {
@@ -133,6 +148,10 @@ public class LocalMatchHub implements MatchHub {
             } else {
                 subscriber.lastSentSeq = since;
                 subscriber.live = false;
+            }
+            if (initialJson != null) {
+                // Queued before the sender and replay start, so it is always first.
+                subscriber.enqueueControl(initialJson);
             }
             state.subscribers.add(subscriber);
         }
@@ -225,14 +244,12 @@ public class LocalMatchHub implements MatchHub {
             }
         }
 
-        @Override
-        public void sendLeaderboard(List<LeaderboardEntry> leaderboard) {
-            try {
-                onControl(objectMapper.writeValueAsString(
-                        LeaderboardMessage.of(leaderboard)));
-            } catch (JsonProcessingException ex) {
-                log.warn("Cannot serialize leaderboard match={}: {}",
-                        state.matchId, ex.getMessage());
+        /** Caller must not hold the subscriber lock (safe before sender starts). */
+        private void enqueueControl(String json) {
+            synchronized (lock) {
+                if (!closed && !outbox.offer(json)) {
+                    closeLocked(CLOSE_SLOW_CLIENT, "Slow client");
+                }
             }
         }
 

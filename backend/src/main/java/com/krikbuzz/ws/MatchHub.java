@@ -26,5 +26,17 @@ public interface MatchHub {
      * since >= 0: replay every ball with seq > since in order, then switch to live,
      * with no gaps and no duplicates.</p>
      */
-    Subscription subscribe(String matchId, Integer since, BallSink sink);
+    default Subscription subscribe(String matchId, Integer since, BallSink sink) {
+        return subscribe(matchId, since, sink, null);
+    }
+
+    /**
+     * Same as subscribe, and sends one leaderboard message before any replayed
+     * ball when initialLeaderboard is not null. It bypasses seq tracking.
+     */
+    Subscription subscribe(
+            String matchId,
+            Integer since,
+            BallSink sink,
+            List<LeaderboardEntry> initialLeaderboard);
 }

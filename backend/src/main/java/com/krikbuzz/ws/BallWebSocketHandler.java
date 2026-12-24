@@ -1,7 +1,9 @@
 package com.krikbuzz.ws;
 
 import com.krikbuzz.match.MatchRepository;
+import com.krikbuzz.prediction.LeaderboardEntry;
 import com.krikbuzz.prediction.LeaderboardService;
+import java.util.List;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -97,16 +99,18 @@ public class BallWebSocketHandler extends TextWebSocketHandler {
                 });
             }
         };
-        Subscription subscription = matchHub.subscribe(params.matchId(), params.since(), sink);
-        subscriptions.put(session.getId(), subscription);
         // Send the current leaderboard once on connect (not part of ball replay).
+        List<LeaderboardEntry> initialLeaderboard = null;
         try {
-            subscription.sendLeaderboard(
-                    leaderboardService.leaderboard(params.matchId(), LeaderboardService.WS_TOP));
+            initialLeaderboard = leaderboardService.leaderboard(
+                    params.matchId(), LeaderboardService.WS_TOP);
         } catch (RuntimeException ex) {
             log.warn("Initial leaderboard failed for match {}: {}",
                     params.matchId(), ex.getMessage());
         }
+        Subscription subscription = matchHub.subscribe(
+                params.matchId(), params.since(), sink, initialLeaderboard);
+        subscriptions.put(session.getId(), subscription);
     }
 
     @Override
