@@ -117,6 +117,42 @@ class ModerationServiceTest {
         assertThat(new AbuseKeywordFilter().isAbusive(text)).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "stupid shot",
+            "rubbish bowling",
+            "worst umpire",
+            "that was a dumb catch",
+            "what a stupid run",
+    })
+    void insultsNotAimedAtAPersonAreAllowed(String text) {
+        assertThat(new AbuseKeywordFilter().isAbusive(text)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "you are stupid",
+            "u r an idiot",
+            "ur a moron",
+            "he is a clown",
+            "she is dumb",
+            "they are losers",
+            "@rahul is a buffoon",
+            "you stupid fool",
+            "you are such a pathetic loser",
+    })
+    void insultsAimedAtAPersonAreBlocked(String text) {
+        assertThat(new AbuseKeywordFilter().isAbusive(text)).isTrue();
+    }
+
+    @Test
+    void strongProfanityIsBlockedWithoutATarget() {
+        AbuseKeywordFilter filter = new AbuseKeywordFilter();
+        assertThat(filter.isAbusive("this is bullshit")).isTrue();
+        assertThat(filter.isAbusive("what an asshole")).isTrue();
+        assertThat(filter.isAbusive("madarchod")).isTrue();
+    }
+
     @Test
     void promptInjectionIsBlockedByKeywordFilter() {
         assertThat(new AbuseKeywordFilter()

@@ -7,9 +7,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * Fast local abuse filter. Normalises case, leetspeak, repeated letters and
- * spaced-out letters, then matches regex rules for English and Hindi/Hinglish
- * profanity, slurs, threats, harassment, sexual content, spam and prompt
- * injection. A match blocks without calling the LLM.
+ * spaced-out letters, then matches regex rules.
+ *
+ * <p>Insults are target-aware: "you/u/ur/he/she/they/@mention ... idiot" is
+ * blocked, but cricket criticism such as "stupid shot", "rubbish bowling" or
+ * "worst umpire" is allowed. Strong profanity, slurs, threats, sexual content,
+ * spam and prompt injection are blocked on their own.</p>
  */
 @Component
 public class AbuseKeywordFilter {
@@ -17,8 +20,17 @@ public class AbuseKeywordFilter {
     private static final Pattern REPEATED = Pattern.compile("(?s)(.)\\1+");
     private static final Pattern REPEATED_LONG = Pattern.compile("(?s)(.)\\1{2,}");
 
+    private static final String INSULT_WORDS =
+            "idiot|idiots|idiotic|moron|morons|imbecile|stupid|dumb|dumbass"
+            + "|loser|losers|ugly|fatso|scum|worthless|pathetic|clown|clowns"
+            + "|buffoon|jerk|jerk|fool|fools";
+
+    private static final String TARGET_WORDS =
+            "you|u|ur|your|youre|you're|he|she|they|him|her|them|tu|tum"
+            + "|this\\s+guy|that\\s+guy";
+
     private static final List<Pattern> PATTERNS = List.of(
-            // English profanity and slurs
+            // Strong profanity and slurs (blocked on their own)
             Pattern.compile("\\b(fuck|fucks|fucked|fucker|fuckers|fucking|fuk|fuking"
                     + "|motherfucker|motherfucking|shit|shits|shitty|bullshit|bitch|bitches"
                     + "|bitching|bastard|bastards|asshole|assholes|ass|asses|dick|dicks"
@@ -30,11 +42,10 @@ public class AbuseKeywordFilter {
                     + "|i\\s+will\\s+kill|i'll\\s+kill|gonna\\s+kill|will\\s+kill\\s+you"
                     + "|kill\\s+you|murder\\s+you|beat\\s+(you|u)\\s+up|punch\\s+you"
                     + "|slap\\s+you|hurt\\s+you|i\\s+will\\s+find\\s+you|you\\s+should\\s+die"
-                    + "|hope\\s+you\\s+die|shut\\s+up)\\b"),
-            // Insults aimed at people
-            Pattern.compile("\\b(idiot|idiots|idiotic|moron|morons|imbecile|stupid|dumb"
-                    + "|dumbass|loser|losers|ugly|fatso|scum|worthless|pathetic|clown"
-                    + "|buffoon|jerk|fool)\\b"),
+                    + "|hope\\s+you\\s+die)\\b"),
+            // Insults aimed at a person: target + up to 3 words + insult
+            Pattern.compile("(?:\\b(?:" + TARGET_WORDS + ")\\b|@[a-z0-9_]+)"
+                    + "(?:\\s+[a-z]+){0,3}\\s+(?:" + INSULT_WORDS + ")\\b"),
             // Sexual content
             Pattern.compile("\\b(porn|porno|pornography|xxx|nude|nudes|naked|sext|sexting"
                     + "|sex\\s+chat|blowjob|handjob|horny|orgasm|rape|raped|raping|rapist"
@@ -79,6 +90,12 @@ public class AbuseKeywordFilter {
         StringBuilder out = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
+            if (c == '@') {
+                // Keep @ at the start of a word so @mentions stay recognizable.
+                boolean startOfWord = i == 0 || !Character.isLetterOrDigit(value.charAt(i - 1));
+                out.append(startOfWord ? '@' : 'a');
+                continue;
+            }
             out.append(switch (c) {
                 case '0' -> 'o';
                 case '1' -> 'i';
@@ -87,7 +104,6 @@ public class AbuseKeywordFilter {
                 case '5' -> 's';
                 case '7' -> 't';
                 case '8' -> 'b';
-                case '@' -> 'a';
                 case '$' -> 's';
                 default -> c;
             });
