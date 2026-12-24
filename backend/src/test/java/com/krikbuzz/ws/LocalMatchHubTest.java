@@ -6,10 +6,12 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.feed.BallView;
 import com.krikbuzz.feed.ExtraType;
 import com.krikbuzz.match.MatchService;
+import com.krikbuzz.prediction.LeaderboardEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -43,6 +45,7 @@ class LocalMatchHubTest {
     static final class RecordingSink implements BallSink {
 
         final List<Integer> seqs = new CopyOnWriteArrayList<>();
+        final List<String> raw = new CopyOnWriteArrayList<>();
         final CountDownLatch closed = new CountDownLatch(1);
         final AtomicInteger pings = new AtomicInteger();
         volatile int closeCode = -1;
@@ -54,7 +57,11 @@ class LocalMatchHubTest {
             if (block != null) {
                 block.await();
             }
-            seqs.add(MAPPER.readTree(json).get("seq").asInt());
+            raw.add(json);
+            JsonNode node = MAPPER.readTree(json);
+            if (node.has("seq")) {
+                seqs.add(node.get("seq").asInt());
+            }
         }
 
         @Override
@@ -72,6 +79,14 @@ class LocalMatchHubTest {
     private static void awaitCount(RecordingSink sink, int count, long timeoutMs) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (sink.seqs.size() < count && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+    }
+
+    private static void awaitRawCount(RecordingSink sink, int count, long timeoutMs)
+            throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (sink.raw.size() < count && System.currentTimeMillis() < deadline) {
             Thread.sleep(10);
         }
     }
@@ -219,6 +234,47 @@ class LocalMatchHubTest {
             awaitCount(fast, total, 3000);
             assertThat(fast.seqs).hasSize(total);
             assertThat(fast.seqs.get(total - 1)).isEqualTo(total);
+        } finally {
+            hub.shutdown();
+        }
+    }
+
+    @Test
+    void leaderboardBypassesSeqPathAndInitialLeaderboardIsFirst() throws Exception {
+        String matchId = "leaderboard";
+        MatchService matchService = mock(MatchService.class);
+        when(matchService.getBallsSince(anyString(), anyInt()))
+                .thenReturn(balls(matchId, 1, 2));
+
+        LocalMatchHub hub = new LocalMatchHub(matchService, MAPPER, 25_000);
+        try {
+            RecordingSink sink = new RecordingSink();
+            List<LeaderboardEntry> top = List.of(
+                    new LeaderboardEntry(1, 7L, "Fan", 10, 1, 1));
+            hub.subscribe(matchId, 0, sink, top);
+            awaitRawCount(sink, 3, 2000);
+
+            hub.publishLeaderboard(matchId, List.of(
+                    new LeaderboardEntry(1, 7L, "Fan", 13, 2, 1)));
+            awaitRawCount(sink, 4, 2000);
+
+            JsonNode initial = MAPPER.readTree(sink.raw.get(0));
+            assertThat(initial.get("type").asText()).isEqualTo("leaderboard");
+            assertThat(initial.has("seq")).isFalse();
+            assertThat(MAPPER.readTree(sink.raw.get(1)).get("seq").asInt()).isEqualTo(1);
+            assertThat(MAPPER.readTree(sink.raw.get(2)).get("seq").asInt()).isEqualTo(2);
+            JsonNode update = MAPPER.readTree(sink.raw.get(3));
+            assertThat(update.get("type").asText()).isEqualTo("leaderboard");
+            assertThat(update.has("seq")).isFalse();
+            assertThat(update.get("leaderboard").get(0).get("points").asInt()).isEqualTo(13);
+
+            // Control messages do not move lastSentSeq: duplicate 2 is skipped, 3 is sent.
+            hub.publish(ball(matchId, 2));
+            hub.publish(ball(matchId, 3));
+            awaitRawCount(sink, 5, 2000);
+            Thread.sleep(100);
+            assertThat(sink.raw).hasSize(5);
+            assertThat(MAPPER.readTree(sink.raw.get(4)).get("seq").asInt()).isEqualTo(3);
         } finally {
             hub.shutdown();
         }

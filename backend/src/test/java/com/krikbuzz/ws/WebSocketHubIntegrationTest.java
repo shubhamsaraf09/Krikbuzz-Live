@@ -11,6 +11,11 @@ import com.krikbuzz.feed.BallView;
 import com.krikbuzz.feed.ExtraType;
 import com.krikbuzz.match.Match;
 import com.krikbuzz.match.MatchRepository;
+import com.krikbuzz.prediction.Prediction;
+import com.krikbuzz.prediction.PredictionRepository;
+import com.krikbuzz.user.Role;
+import com.krikbuzz.user.User;
+import com.krikbuzz.user.UserRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -50,6 +55,12 @@ class WebSocketHubIntegrationTest {
 
     @Autowired
     BallPublisher ballPublisher;
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    PredictionRepository predictionRepository;
 
     private String newMatch(String prefix) {
         String id = prefix + "-" + UUID.randomUUID();
@@ -126,10 +137,25 @@ class WebSocketHubIntegrationTest {
             return msg;
         }
 
+        /** Next ball message, skipping leaderboard control messages. */
+        JsonNode nextBall(long timeoutMs) throws Exception {
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (true) {
+                long left = Math.max(1, deadline - System.currentTimeMillis());
+                String msg = messages.poll(left, TimeUnit.MILLISECONDS);
+                assertThat(msg).as("expected a WebSocket message").isNotNull();
+                JsonNode node = MAPPER.readTree(msg);
+                String type = node.get("type").asText();
+                if ("leaderboard".equals(type)) {
+                    continue;
+                }
+                assertThat(type).isEqualTo("ball");
+                return node;
+            }
+        }
+
         int nextSeq(long timeoutMs) throws Exception {
-            JsonNode node = MAPPER.readTree(nextJson(timeoutMs));
-            assertThat(node.get("type").asText()).isEqualTo("ball");
-            return node.get("seq").asInt();
+            return nextBall(timeoutMs).get("seq").asInt();
         }
 
         void close() {
@@ -189,6 +215,9 @@ class WebSocketHubIntegrationTest {
 
         WsClient client = WsClient.connect(wsUrl(matchId, null));
         try {
+            // The initial leaderboard arrives on connect, then no live balls yet.
+            JsonNode initial = MAPPER.readTree(client.nextJson(3000));
+            assertThat(initial.get("type").asText()).isEqualTo("leaderboard");
             assertThat(client.messages.poll(300, TimeUnit.MILLISECONDS)).isNull();
             storeAndPublish(matchId, 3);
             assertThat(client.nextSeq(3000)).isEqualTo(3);
@@ -230,7 +259,7 @@ class WebSocketHubIntegrationTest {
 
         WsClient client = WsClient.connect(wsUrl(matchId, 0));
         try {
-            JsonNode node = MAPPER.readTree(client.nextJson(3000));
+            JsonNode node = client.nextBall(3000);
             assertThat(node.get("type").asText()).isEqualTo("ball");
             assertThat(node.get("seq").asInt()).isEqualTo(1);
             assertThat(node.get("matchId").asText()).isEqualTo(matchId);
@@ -245,6 +274,58 @@ class WebSocketHubIntegrationTest {
             assertThat(node.get("wicket").asBoolean()).isFalse();
             assertThat(node.get("legalBall").asBoolean()).isTrue();
             assertThat(node.has("overNumber")).isFalse();
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void leaderboardIsSentOnConnectAndAfterAnOverEnds() throws Exception {
+        String matchId = newMatch("ws-lb");
+        User fan = userRepository.save(new User(
+                "leader-" + UUID.randomUUID() + "@test.local",
+                "not-used",
+                "Leader Fan",
+                Role.FAN));
+        Prediction prediction = predictionRepository.save(
+                new Prediction(fan.getId(), matchId, 1, 0, "6-10"));
+
+        WsClient client = WsClient.connect(wsUrl(matchId, 0));
+        try {
+            // First message on connect is the current leaderboard (empty: unscored).
+            JsonNode initial = MAPPER.readTree(client.nextJson(3000));
+            assertThat(initial.get("type").asText()).isEqualTo("leaderboard");
+            assertThat(initial.has("seq")).isFalse();
+            assertThat(initial.get("leaderboard").size()).isZero();
+
+            // Six legal balls (1 run each) complete over 0 with total 6 -> "6-10".
+            for (int seq = 1; seq <= 6; seq++) {
+                storeAndPublish(matchId, seq);
+            }
+
+            List<Integer> ballSeqs = new ArrayList<>();
+            JsonNode update = null;
+            long deadline = System.currentTimeMillis() + 5000;
+            while (update == null && System.currentTimeMillis() < deadline) {
+                JsonNode node = MAPPER.readTree(client.nextJson(1000));
+                if ("leaderboard".equals(node.get("type").asText())) {
+                    update = node;
+                } else {
+                    assertThat(node.get("type").asText()).isEqualTo("ball");
+                    ballSeqs.add(node.get("seq").asInt());
+                }
+            }
+
+            assertThat(ballSeqs).containsExactly(1, 2, 3, 4, 5, 6);
+            assertThat(update).as("leaderboard update after the over").isNotNull();
+            assertThat(update.has("seq")).isFalse();
+            JsonNode row = update.get("leaderboard").get(0);
+            assertThat(row.get("name").asText()).isEqualTo("Leader Fan");
+            assertThat(row.get("points").asInt()).isEqualTo(10);
+            assertThat(row.get("predictions").asInt()).isEqualTo(1);
+            assertThat(row.get("correct").asInt()).isEqualTo(1);
+            assertThat(predictionRepository.findById(prediction.getId())
+                    .orElseThrow().getPoints()).isEqualTo(10);
         } finally {
             client.close();
         }
