@@ -113,10 +113,10 @@ class RoleGuardApiTest {
 
     @Test
     void fanFeaturesRequireToken() throws Exception {
+        // /api/matches/:id/ask is public by contract (optional token, rate limited).
         for (String path : new String[] {
                 "/api/matches/demo/predictions",
-                "/api/matches/demo/chat",
-                "/api/matches/demo/ask"}) {
+                "/api/matches/demo/chat"}) {
             mockMvc.perform(post(path)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))

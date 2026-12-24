@@ -19,6 +19,10 @@ app:
     groq-api-key: ""
     gemini-api-key: ""
     moderation-timeout-ms: 2000
+  commentary:
+    # Do not run background backfill during tests; commentary tests call it directly.
+    backfill-initial-delay-ms: 3600000
+    backfill-interval-ms: 3600000
   chat:
     max-messages: 5
     window-ms: 10000

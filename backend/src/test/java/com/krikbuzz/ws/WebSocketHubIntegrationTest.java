@@ -137,7 +137,7 @@ class WebSocketHubIntegrationTest {
             return msg;
         }
 
-        /** Next ball message, skipping leaderboard control messages. */
+        /** Next ball message, skipping control messages. */
         JsonNode nextBall(long timeoutMs) throws Exception {
             long deadline = System.currentTimeMillis() + timeoutMs;
             while (true) {
@@ -146,11 +146,26 @@ class WebSocketHubIntegrationTest {
                 assertThat(msg).as("expected a WebSocket message").isNotNull();
                 JsonNode node = MAPPER.readTree(msg);
                 String type = node.get("type").asText();
-                if ("leaderboard".equals(type)) {
+                if ("leaderboard".equals(type) || "chat".equals(type)
+                        || "commentary".equals(type)) {
                     continue;
                 }
                 assertThat(type).isEqualTo("ball");
                 return node;
+            }
+        }
+
+        /** Asserts that no further ball arrives; control messages are ignored. */
+        void assertNoMoreBalls(long waitMs) throws Exception {
+            long deadline = System.currentTimeMillis() + waitMs;
+            while (System.currentTimeMillis() < deadline) {
+                long left = Math.max(1, deadline - System.currentTimeMillis());
+                String msg = messages.poll(left, TimeUnit.MILLISECONDS);
+                if (msg == null) {
+                    return;
+                }
+                JsonNode node = MAPPER.readTree(msg);
+                assertThat(node.get("type").asText()).isNotEqualTo("ball");
             }
         }
 
@@ -201,7 +216,7 @@ class WebSocketHubIntegrationTest {
             seqs.add(second.nextSeq(3000));
 
             assertThat(seqs).containsExactly(4, 5, 6, 7, 8);
-            assertThat(second.messages.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            second.assertNoMoreBalls(300);
         } finally {
             second.close();
         }
@@ -308,10 +323,13 @@ class WebSocketHubIntegrationTest {
             long deadline = System.currentTimeMillis() + 5000;
             while (update == null && System.currentTimeMillis() < deadline) {
                 JsonNode node = MAPPER.readTree(client.nextJson(1000));
-                if ("leaderboard".equals(node.get("type").asText())) {
+                String type = node.get("type").asText();
+                if ("leaderboard".equals(type)) {
                     update = node;
+                } else if ("commentary".equals(type) || "chat".equals(type)) {
+                    continue;
                 } else {
-                    assertThat(node.get("type").asText()).isEqualTo("ball");
+                    assertThat(type).isEqualTo("ball");
                     ballSeqs.add(node.get("seq").asInt());
                 }
             }
@@ -353,7 +371,7 @@ class WebSocketHubIntegrationTest {
                 assertThat(client.nextSeq(5000)).isEqualTo(3);
                 assertThat(client.nextSeq(5000)).isEqualTo(4);
                 assertThat(client.nextSeq(5000)).isEqualTo(5);
-                assertThat(client.messages.poll(200, TimeUnit.MILLISECONDS)).isNull();
+                client.assertNoMoreBalls(200);
             }
         } finally {
             for (WsClient client : clients) {
