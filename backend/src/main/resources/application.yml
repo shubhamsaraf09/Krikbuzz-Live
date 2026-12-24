@@ -27,6 +27,25 @@ app:
     # Protocol ping frame sent by the hub when a client is idle for this long.
     # Keeps Render and proxies from closing idle WebSocket connections.
     ping-interval-ms: ${WS_PING_INTERVAL_MS:25000}
+  llm:
+    # Keys are optional. With no keys the LLM is unavailable and fallbacks run.
+    groq-api-key: ${GROQ_API_KEY:}
+    gemini-api-key: ${GEMINI_API_KEY:}
+    groq-model: ${GROQ_MODEL:llama-3.1-8b-instant}
+    gemini-model: ${GEMINI_MODEL:gemini-2.0-flash}
+    # Provider order per purpose: comma separated, first is tried first.
+    moderation-order: ${LLM_MODERATION_ORDER:groq,gemini}
+    ask-order: ${LLM_ASK_ORDER:groq,gemini}
+    commentary-order: ${LLM_COMMENTARY_ORDER:groq,gemini}
+    connect-timeout-ms: ${LLM_CONNECT_TIMEOUT_MS:2000}
+    moderation-timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2000}
+  chat:
+    # 5 messages per 10 s per user (sliding window, in memory).
+    max-messages: ${CHAT_RATE_LIMIT_MAX:5}
+    window-ms: ${CHAT_RATE_LIMIT_WINDOW_MS:10000}
+    # Recent messages sent on WS connect and kept per match by retention.
+    recent-limit: ${CHAT_RECENT_LIMIT:50}
+    keep-messages: ${CHAT_KEEP_MESSAGES:500}
 
 admin:
   email: ${ADMIN_EMAIL:}

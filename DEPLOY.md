@@ -35,8 +35,13 @@ on boot, including the seeded `demo` match.
    | `JWT_SECRET` | At least 32 random characters (Render can generate it) |
    | `ADMIN_EMAIL` | Your admin login email |
    | `ADMIN_PASSWORD` | Strong password (8+ characters) |
-   | `GROQ_API_KEY` | Optional (AI features fall back to templates if empty) |
+   | `GROQ_API_KEY` | Optional (AI features fall back if empty) |
    | `GEMINI_API_KEY` | Optional |
+   | `GROQ_MODEL` | Optional (default `llama-3.1-8b-instant`) |
+   | `GEMINI_MODEL` | Optional (default `gemini-2.0-flash`) |
+   | `LLM_MODERATION_ORDER` | Optional (default `groq,gemini`) |
+   | `LLM_ASK_ORDER` | Optional (default `groq,gemini`) |
+   | `LLM_COMMENTARY_ORDER` | Optional (default `groq,gemini`) |
 
    Do not set `PORT`; Render provides it and the app binds to `$PORT`.
    No frontend URL config is needed: the app uses relative URLs and derives
