@@ -7,8 +7,10 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 
 /**
  * Registers the native Spring WebSocket handler (no STOMP, no SockJS) at /ws.
- * No allowed origins are set on purpose: Spring then accepts same-origin
- * handshakes only, which matches the one-URL deployment.
+ * The socket is public and read-only, with no cookies or session, so all
+ * origin patterns are allowed. The app runs behind a TLS proxy (Render) and
+ * server.forward-headers-strategy=framework makes the scheme and host follow
+ * the X-Forwarded-* headers from that proxy.
  */
 @Configuration
 @EnableWebSocket
@@ -22,6 +24,6 @@ public class WsConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(handler, "/ws");
+        registry.addHandler(handler, "/ws").setAllowedOriginPatterns("*");
     }
 }

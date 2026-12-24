@@ -1,5 +1,8 @@
 server:
   port: ${PORT:8080}
+  # Render terminates TLS and sends X-Forwarded-Proto/Host. Trust those headers
+  # so the app sees the public https scheme and host.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:framework}
 
 app:
   db:

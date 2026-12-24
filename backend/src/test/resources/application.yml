@@ -19,6 +19,9 @@ admin:
   email: admin@krikbuzz.test
   password: AdminPass123!
 
+server:
+  forward-headers-strategy: framework
+
 spring:
   jpa:
     hibernate:

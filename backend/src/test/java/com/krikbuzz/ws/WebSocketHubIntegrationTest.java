@@ -82,10 +82,13 @@ class WebSocketHubIntegrationTest {
         private final StringBuilder buffer = new StringBuilder();
         private WebSocket socket;
 
-        static WsClient connect(String url) throws Exception {
+        static WsClient connect(String url, String... headers) throws Exception {
+            WebSocket.Builder builder = HTTP.newWebSocketBuilder();
+            for (int i = 0; i < headers.length; i += 2) {
+                builder.header(headers[i], headers[i + 1]);
+            }
             WsClient client = new WsClient();
-            client.socket = HTTP.newWebSocketBuilder()
-                    .buildAsync(URI.create(url), client)
+            client.socket = builder.buildAsync(URI.create(url), client)
                     .get(5, TimeUnit.SECONDS);
             return client;
         }
@@ -189,6 +192,22 @@ class WebSocketHubIntegrationTest {
             assertThat(client.messages.poll(300, TimeUnit.MILLISECONDS)).isNull();
             storeAndPublish(matchId, 3);
             assertThat(client.nextSeq(3000)).isEqualTo(3);
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void handshakeBehindTlsProxyWithPublicOriginIsAccepted() throws Exception {
+        String matchId = newMatch("ws-proxy");
+        storeOnly(matchId, 1);
+
+        WsClient client = WsClient.connect(wsUrl(matchId, 0),
+                "Origin", "https://example.onrender.com",
+                "X-Forwarded-Proto", "https");
+        try {
+            // A successful buildAsync means the server answered 101 Switching Protocols.
+            assertThat(client.nextSeq(3000)).isEqualTo(1);
         } finally {
             client.close();
         }
