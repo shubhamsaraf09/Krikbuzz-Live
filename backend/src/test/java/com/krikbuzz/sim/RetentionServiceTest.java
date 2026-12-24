@@ -7,6 +7,11 @@ import com.krikbuzz.feed.BallRepository;
 import com.krikbuzz.feed.ExtraType;
 import com.krikbuzz.match.Match;
 import com.krikbuzz.match.MatchRepository;
+import com.krikbuzz.prediction.Prediction;
+import com.krikbuzz.prediction.PredictionRepository;
+import com.krikbuzz.user.Role;
+import com.krikbuzz.user.User;
+import com.krikbuzz.user.UserRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -31,6 +36,12 @@ class RetentionServiceTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    PredictionRepository predictionRepository;
 
     private String newMatch(String prefix) {
         String id = prefix + "-" + UUID.randomUUID();
@@ -78,6 +89,31 @@ class RetentionServiceTest {
         List<Integer> commentarySeqs = jdbcTemplate.queryForList(
                 "select seq from commentary where match_id = ? order by seq", Integer.class, id);
         assertThat(commentarySeqs).containsExactly(5, 10);
+    }
+
+    @Test
+    void deletesUnscoredPredictionsOfPrunedInningsButKeepsScoredOnesAndKeptInnings() {
+        String id = newMatch("ret-pred");
+        User fan = userRepository.save(new User(
+                "ret-" + UUID.randomUUID() + "@test.local", "not-used", "Ret Fan", Role.FAN));
+        // Innings 1..5 are seeded, so retention prunes innings 1 and 2.
+        seedBalls(id, 5, 1);
+        Prediction oldUnscored = predictionRepository.save(
+                new Prediction(fan.getId(), id, 2, 0, "0-5"));
+        Prediction oldScored = new Prediction(fan.getId(), id, 1, 0, "6-10");
+        oldScored.setPoints(10);
+        oldScored = predictionRepository.save(oldScored);
+        Prediction keptUnscored = predictionRepository.save(
+                new Prediction(fan.getId(), id, 3, 0, "11+"));
+
+        retentionService.prune();
+
+        List<Long> remaining = predictionRepository.findAll().stream()
+                .filter(p -> p.getMatchId().equals(id))
+                .map(Prediction::getId)
+                .toList();
+        assertThat(remaining).containsExactlyInAnyOrder(oldScored.getId(), keptUnscored.getId());
+        assertThat(predictionRepository.findById(oldUnscored.getId())).isEmpty();
     }
 
     @Test

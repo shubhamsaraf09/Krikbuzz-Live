@@ -32,6 +32,13 @@ public interface PredictionRepository extends JpaRepository<Prediction, Long> {
             @Param("bucket") String bucket,
             @Param("points") int points);
 
+    /** Removes unscored predictions that belong to innings deleted by retention. */
+    @Modifying(clearAutomatically = true)
+    @Query("delete from Prediction p where p.matchId = :matchId"
+            + " and p.innings < :innings and p.points is null")
+    int deleteUnscoredInningsBefore(
+            @Param("matchId") String matchId, @Param("innings") int innings);
+
     @Query("select new com.krikbuzz.prediction.LeaderboardRow("
             + " p.userId, u.name, sum(p.points), count(p),"
             + " sum(case when p.points = 10 then 1L else 0L end))"
