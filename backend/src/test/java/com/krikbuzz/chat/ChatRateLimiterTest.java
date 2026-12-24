@@ -49,6 +49,24 @@ class ChatRateLimiterTest {
     }
 
     @Test
+    void idleUsersAreRemovedFromTheMap() {
+        MutableClock clock = new MutableClock(1_000_000);
+        ChatRateLimiter limiter = new ChatRateLimiter(defaults(), clock);
+        for (int i = 0; i < 5; i++) {
+            limiter.tryAcquire(1L);
+        }
+        limiter.tryAcquire(2L);
+        assertThat(limiter.trackedUsers()).isEqualTo(2);
+
+        // User 1 stays active, user 2 goes idle. After a full window the sweep runs.
+        clock.advance(Duration.ofMillis(10_001));
+        assertThat(limiter.tryAcquire(1L).allowed()).isTrue();
+        assertThat(limiter.trackedUsers()).isEqualTo(1);
+        assertThat(limiter.tryAcquire(2L).allowed()).isTrue();
+        assertThat(limiter.trackedUsers()).isEqualTo(2);
+    }
+
+    @Test
     void windowSlidesAndAllowsAgainAfterTenSeconds() {
         MutableClock clock = new MutableClock(1_000_000);
         ChatRateLimiter limiter = new ChatRateLimiter(defaults(), clock);
