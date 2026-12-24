@@ -16,10 +16,16 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Chat send and history. Send order: validate text, check match, rate limit
- * (before moderation so spam never burns LLM calls), moderate, store, broadcast.
+ * (before moderation so spam never burns LLM calls), moderate, then store in a
+ * short transaction and broadcast after the save commits.
+ *
+ * <p>Moderation can take up to 2 s, so it runs OUTSIDE any DB transaction. The
+ * Hikari pool has only 5 connections; holding one during an LLM call would let a
+ * few slow moderations starve the simulator and the feed.</p>
  */
 @Service
 public class ChatService {
@@ -34,6 +40,7 @@ public class ChatService {
     private final ChatRateLimiter rateLimiter;
     private final ModerationService moderationService;
     private final MatchHub matchHub;
+    private final TransactionTemplate transactionTemplate;
 
     public ChatService(
             ChatMessageRepository messages,
@@ -41,16 +48,17 @@ public class ChatService {
             UserRepository users,
             ChatRateLimiter rateLimiter,
             ModerationService moderationService,
-            MatchHub matchHub) {
+            MatchHub matchHub,
+            TransactionTemplate transactionTemplate) {
         this.messages = messages;
         this.matches = matches;
         this.users = users;
         this.rateLimiter = rateLimiter;
         this.moderationService = moderationService;
         this.matchHub = matchHub;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
     public ChatMessageView send(String matchId, String email, String rawText) {
         String text = rawText == null ? "" : rawText.trim();
         if (text.isEmpty() || text.length() > MAX_TEXT_LENGTH) {
@@ -67,18 +75,25 @@ public class ChatService {
             long seconds = Math.max(1, (decision.retryAfterMs() + 999) / 1000);
             throw new RateLimitException(seconds);
         }
+        // No DB transaction is open here: moderation may wait up to 2 s on the LLM.
         if (!moderationService.isAllowed(text)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     ModerationService.BLOCKED_MESSAGE);
         }
-        ChatMessage saved = messages.saveAndFlush(new ChatMessage(matchId, user.getId(), text));
-        ChatMessageView view = new ChatMessageView(
-                saved.getId(),
-                saved.getMatchId(),
-                saved.getUserId(),
-                user.getName(),
-                saved.getText(),
-                saved.getCreatedAt());
+        ChatMessageView view = transactionTemplate.execute(status -> {
+            ChatMessage saved = messages.saveAndFlush(new ChatMessage(matchId, user.getId(), text));
+            return new ChatMessageView(
+                    saved.getId(),
+                    saved.getMatchId(),
+                    saved.getUserId(),
+                    user.getName(),
+                    saved.getText(),
+                    saved.getCreatedAt());
+        });
+        if (view == null) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not save message");
+        }
+        // Only after the short transaction has committed.
         matchHub.publishChat(matchId, view);
         return view;
     }
