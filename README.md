@@ -6,12 +6,9 @@ Render (Docker), Neon Postgres, UptimeRobot keep-alive, Groq + Gemini with
 template fallbacks.
 
 **Summary (3 lines, under 600 characters):**
-Krikbuzz Live is a real-time cricket match centre. One Spring Boot 3 / Java 21
-jar serves the REST API, a native WebSocket at /ws and the built React UI on one
-origin, storing every ball under a per-match seq and replaying it race-safely on
-reconnect. Fans predict over buckets, chat with moderation, read async AI
-commentary and ask grounded match questions; it deploys free on Render, Neon and
-UptimeRobot.
+Krikbuzz Live is a real-time cricket match centre. One Spring Boot 3 / Java 21 jar serves the REST API, a native WebSocket at /ws and the built React UI on one origin.
+Every ball is stored under a per-match seq and replayed race-safely on reconnect; fans predict over buckets, chat with moderation, read async AI commentary and ask grounded questions.
+It deploys free on Render, Neon and UptimeRobot.
 
 ## Architecture
 
