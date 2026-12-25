@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
 
 class FakeWebSocket {
@@ -150,6 +150,65 @@ describe('scoreboard refresh', () => {
 
     expect(scoreboardCalls).toBe(2);
     expect(screen.getByRole('group', { name: /Score 42 for 3 after 3\.0 overs/ })).toBeTruthy();
+  });
+});
+
+describe('auth focus', () => {
+  it('moves focus to the Sign out button after sign-in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input);
+        if (url.includes('/api/auth/login')) {
+          return jsonResponse(200, {
+            token: 'token-1',
+            user: { id: 1, email: 'fan@test.local', name: 'Asha', role: 'fan' },
+          });
+        }
+        if (url.includes('/scoreboard')) {
+          return jsonResponse(200, {
+            id: 'demo',
+            title: 'Demo Match',
+            status: 'live',
+            scoreboard: {
+              innings: 1,
+              runs: 0,
+              wickets: 0,
+              legalBalls: 0,
+              overs: '0.0',
+              runRate: 0,
+              complete: false,
+            },
+          });
+        }
+        if (url.includes('/leaderboard')) {
+          return jsonResponse(200, { leaderboard: [] });
+        }
+        if (url.includes('/chat')) {
+          return jsonResponse(200, { messages: [] });
+        }
+        return jsonResponse(200, {});
+      }),
+    );
+
+    await act(async () => {
+      render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const header = screen.getByRole('banner');
+    fireEvent.click(within(header).getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'fan@test.local' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    expect(document.activeElement).toBe(signOut);
   });
 });
 

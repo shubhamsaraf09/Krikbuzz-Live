@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import type { ConnectionStatus } from '../lib/useMatchSocket';
 import type { InningsScore } from '../lib/scoreboard';
 import './ScoreHeader.css';
@@ -9,6 +10,7 @@ type ScoreHeaderProps = {
   userName?: string | null;
   onSignIn?: () => void;
   onSignOut?: () => void;
+  signOutButtonRef?: RefObject<HTMLButtonElement | null>;
 };
 
 function statusText(status: ConnectionStatus): string {
@@ -31,6 +33,7 @@ export function ScoreHeader({
   userName,
   onSignIn,
   onSignOut,
+  signOutButtonRef,
 }: ScoreHeaderProps) {
   return (
     <header className="score-header" aria-label="Match score">
@@ -48,7 +51,12 @@ export function ScoreHeader({
               <span className="account-name" title={userName}>
                 {userName}
               </span>
-              <button type="button" className="header-button" onClick={onSignOut}>
+              <button
+                ref={signOutButtonRef}
+                type="button"
+                className="header-button"
+                onClick={onSignOut}
+              >
                 Sign out
               </button>
             </>

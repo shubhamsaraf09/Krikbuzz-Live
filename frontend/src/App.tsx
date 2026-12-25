@@ -194,12 +194,23 @@ function App() {
     setAuthOpen(true);
   }, []);
 
+  const signOutButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focusSignOutRef = useRef(false);
+
   const handleAuthenticated = useCallback((next: AuthSession) => {
     setSession(next);
     saveSession(next);
     setAuthOpen(false);
     setAuthNotice(null);
+    focusSignOutRef.current = true;
   }, []);
+
+  useEffect(() => {
+    if (session && focusSignOutRef.current) {
+      focusSignOutRef.current = false;
+      signOutButtonRef.current?.focus();
+    }
+  }, [session]);
 
   const handleSignOut = useCallback(() => {
     clearSession();
@@ -482,6 +493,7 @@ function App() {
             userName={session?.user.name ?? null}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
+            signOutButtonRef={signOutButtonRef}
           />
 
           {status === 'offline' && serverScoreboard ? (
