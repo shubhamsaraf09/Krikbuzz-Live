@@ -1,0 +1,109 @@
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-condensed);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.chip-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ask-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ask-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ask-input-row .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-status {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--red);
+}
+
+.ask-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.skeleton--answer-line {
+  width: 100%;
+  height: 0.85rem;
+}
+
+.skeleton--short {
+  width: 60%;
+}
+
+.ask-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.answer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--green);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.answer-question {
+  margin: 0;
+  font-family: var(--font-condensed);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.answer-text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.answer-caption {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
