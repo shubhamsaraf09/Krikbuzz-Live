@@ -21,6 +21,7 @@ import {
   currentInnings,
   thisOver,
 } from './lib/scoreboard';
+import type { InningsScore } from './lib/scoreboard';
 import { useMatchSocket } from './lib/useMatchSocket';
 import type { LeaderboardEntry } from './lib/useMatchSocket';
 import './App.css';
@@ -31,6 +32,49 @@ const TABS: TabItem[] = [
   { id: 'chat', label: 'Chat' },
   { id: 'ask', label: 'Ask' },
 ];
+
+function parseScoreboard(raw: unknown): InningsScore | null {
+  if (typeof raw !== 'object' || raw === null) {
+    return null;
+  }
+  const value = raw as Record<string, unknown>;
+  const innings = Number(value.innings);
+  const runs = Number(value.runs);
+  const wickets = Number(value.wickets);
+  const legalBalls = Number(value.legalBalls);
+  if (
+    !Number.isFinite(innings) ||
+    !Number.isFinite(runs) ||
+    !Number.isFinite(wickets) ||
+    !Number.isFinite(legalBalls)
+  ) {
+    return null;
+  }
+  const runRate = Number(value.runRate);
+  return {
+    innings,
+    runs,
+    wickets,
+    legalBalls,
+    overs: typeof value.overs === 'string' ? value.overs : '0.0',
+    runRate: Number.isFinite(runRate) ? runRate : 0,
+    complete: value.complete === true,
+  };
+}
+
+function scoreDiffers(a: InningsScore, b: InningsScore): boolean {
+  return (
+    a.innings !== b.innings ||
+    a.runs !== b.runs ||
+    a.wickets !== b.wickets ||
+    a.legalBalls !== b.legalBalls
+  );
+}
+
+function formatClock(timestamp: number): string {
+  const date = new Date(timestamp);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
 
 export function matchIdFromPath(pathname: string): string {
   const match = /^\/matches\/([^/]+)\/?/.exec(pathname);
@@ -131,10 +175,19 @@ function App() {
     setChatMessages((previous) => mergeChatMessages(previous, [message]));
   }, []);
 
-  const { balls, status, banner, everConnected, retry } = useMatchSocket(matchId, {
-    onLeaderboard: handleLeaderboard,
-    onChat: appendChatMessage,
-  });
+  const { balls, status, banner, everConnected, reconnectCount, retry } = useMatchSocket(
+    matchId,
+    {
+      onLeaderboard: handleLeaderboard,
+      onChat: appendChatMessage,
+    },
+  );
+  const [serverScoreboard, setServerScoreboard] = useState<{
+    score: InningsScore;
+    updatedAt: number;
+  } | null>(null);
+  const [preferredScore, setPreferredScore] = useState<InningsScore | null>(null);
+  const preferredAtSeqRef = useRef(0);
 
   const handleSignIn = useCallback(() => {
     setAuthNotice(null);
@@ -181,7 +234,22 @@ function App() {
     (status === 'reconnecting' || status === 'offline');
   const hasBalls = balls.length > 0;
   const inningsNumber = currentInnings(balls);
-  const score = loading ? null : computeInnings(balls, inningsNumber ?? 1);
+  const derivedScore = loading ? null : computeInnings(balls, inningsNumber ?? 1);
+  const latestBallSeq = hasBalls ? balls[balls.length - 1].seq : 0;
+  const derivedScoreRef = useRef<InningsScore | null>(null);
+  derivedScoreRef.current = derivedScore;
+  const latestBallSeqRef = useRef(0);
+  latestBallSeqRef.current = latestBallSeq;
+  const preferredIsStale =
+    preferredScore !== null && latestBallSeq > preferredAtSeqRef.current;
+  const reconnectScore =
+    !preferredIsStale && preferredScore && derivedScore && scoreDiffers(preferredScore, derivedScore)
+      ? preferredScore
+      : null;
+  const offlineScore =
+    status === 'offline' && serverScoreboard ? serverScoreboard.score : null;
+  const score =
+    offlineScore ?? reconnectScore ?? derivedScore ?? serverScoreboard?.score ?? null;
   const overBalls = hasBalls ? thisOver(balls, inningsNumber ?? undefined) : [];
   const predictOverKey = score
     ? `${score.innings}:${Math.floor(score.legalBalls / BALLS_PER_OVER)}:${score.complete ? 1 : 0}`
@@ -194,18 +262,44 @@ function App() {
       return;
     }
     fetch(`/api/matches/${encodeURIComponent(matchId)}/scoreboard`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: unknown) => {
-        if (
-          !cancelled &&
-          data &&
-          typeof data === 'object' &&
-          'title' in data &&
-          typeof (data as { title?: unknown }).title === 'string'
-        ) {
+      .then((response) =>
+        response.ok
+          ? response.json().then((data: unknown) => ({ data, response }))
+          : null,
+      )
+      .then((result) => {
+        if (cancelled || !result) {
+          return;
+        }
+        const data = result.data;
+        if (!data || typeof data !== 'object') {
+          return;
+        }
+        if ('title' in data && typeof (data as { title?: unknown }).title === 'string') {
           const title = (data as { title: string }).title.trim();
           if (title) {
             setMatchTitle(title);
+          }
+        }
+        const parsed = parseScoreboard(
+          'scoreboard' in data ? (data as { scoreboard?: unknown }).scoreboard : null,
+        );
+        if (!parsed) {
+          return;
+        }
+        const rawCachedAt = result.response.headers?.get?.('X-Krikbuzz-Cached-At');
+        const cachedAt = rawCachedAt ? Number(rawCachedAt) : NaN;
+        setServerScoreboard({
+          score: parsed,
+          updatedAt: Number.isFinite(cachedAt) && cachedAt > 0 ? cachedAt : Date.now(),
+        });
+        if (reconnectCount > 0) {
+          const current = derivedScoreRef.current;
+          if (current && scoreDiffers(parsed, current)) {
+            preferredAtSeqRef.current = latestBallSeqRef.current;
+            setPreferredScore(parsed);
+          } else {
+            setPreferredScore(null);
           }
         }
       })
@@ -215,7 +309,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [matchId, fallbackTitle]);
+  }, [matchId, fallbackTitle, reconnectCount]);
 
   useEffect(() => {
     let cancelled = false;
@@ -390,7 +484,11 @@ function App() {
             onSignOut={handleSignOut}
           />
 
-          {banner ? (
+          {status === 'offline' && serverScoreboard ? (
+            <div className="connection-banner" role="status">
+              Offline. Last updated {formatClock(serverScoreboard.updatedAt)}
+            </div>
+          ) : banner ? (
             <div className="connection-banner" role="status">
               {banner}
             </div>

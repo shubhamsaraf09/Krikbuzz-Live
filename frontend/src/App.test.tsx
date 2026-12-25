@@ -92,6 +92,67 @@ afterEach(() => {
   globalThis.WebSocket = originalWebSocket;
 });
 
+describe('scoreboard refresh', () => {
+  it('fetches the scoreboard once after a reconnect and prefers server numbers when they differ', async () => {
+    let scoreboardCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input);
+        if (url.includes('/scoreboard')) {
+          scoreboardCalls += 1;
+          return jsonResponse(200, {
+            id: 'demo',
+            title: 'Demo Match',
+            status: 'live',
+            scoreboard: {
+              innings: 1,
+              runs: scoreboardCalls === 1 ? 0 : 42,
+              wickets: scoreboardCalls === 1 ? 0 : 3,
+              legalBalls: scoreboardCalls === 1 ? 0 : 18,
+              overs: scoreboardCalls === 1 ? '0.0' : '3.0',
+              runRate: scoreboardCalls === 1 ? 0 : 14,
+              complete: false,
+            },
+          });
+        }
+        if (url.includes('/leaderboard')) {
+          return jsonResponse(200, { leaderboard: [] });
+        }
+        if (url.includes('/chat')) {
+          return jsonResponse(200, { messages: [] });
+        }
+        return jsonResponse(200, {});
+      }),
+    );
+
+    await act(async () => {
+      render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(scoreboardCalls).toBe(1);
+
+    const first = FakeWebSocket.instances[0];
+    act(() => {
+      first.open();
+      first.serverClose();
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    const second = FakeWebSocket.instances[1];
+    await act(async () => {
+      second.open();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(scoreboardCalls).toBe(2);
+    expect(screen.getByRole('group', { name: /Score 42 for 3 after 3\.0 overs/ })).toBeTruthy();
+  });
+});
+
 describe('connection banner', () => {
   it('appears on socket close and clears after reconnect', async () => {
     await act(async () => {
