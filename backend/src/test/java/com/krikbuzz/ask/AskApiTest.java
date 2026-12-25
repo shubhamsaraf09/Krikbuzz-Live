@@ -430,6 +430,101 @@ class AskApiTest {
                 .isEqualTo(200);
     }
 
+    private MvcResult postAskFrom(
+            String matchId, String token, String forwardedFor, String remoteAddr, String question)
+            throws Exception {
+        var request = post("/api/matches/{id}/ask", matchId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("question", question)));
+        if (token != null) {
+            request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        }
+        if (forwardedFor != null) {
+            request.header("X-Forwarded-For", forwardedFor);
+        }
+        if (remoteAddr != null) {
+            request.with(httpRequest -> {
+                httpRequest.setRemoteAddr(remoteAddr);
+                return httpRequest;
+            });
+        }
+        return mockMvc.perform(request).andReturn();
+    }
+
+    @Test
+    void rateLimitKeyIsUserIdWhenTokenIsValid() throws Exception {
+        String id = seedKnownMatch();
+        String tokenA = signupToken("Key User A");
+        String tokenB = signupToken("Key User B");
+        String question = "What is the current score?";
+
+        // One user is limited across different forwarded addresses.
+        for (int i = 0; i < 20; i++) {
+            assertThat(postAskFrom(id, tokenA, "198.51.100." + i + ", 10.0.0.1", null, question)
+                    .getResponse().getStatus())
+                    .as("request %d", i + 1)
+                    .isEqualTo(200);
+        }
+        assertThat(postAskFrom(id, tokenA, "198.51.100.200, 10.0.0.1", null, question)
+                .getResponse().getStatus())
+                .isEqualTo(429);
+
+        // Another user from the same forwarded address has a separate limit.
+        assertThat(postAskFrom(id, tokenB, "198.51.100.200, 10.0.0.1", null, question)
+                .getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void rateLimitKeyIsFirstForwardedAddressForAnonymous() throws Exception {
+        String id = seedKnownMatch();
+        String question = "What is the current score?";
+        String first = "203.0.113.77";
+
+        // Only the first address in X-Forwarded-For is the key.
+        for (int i = 0; i < 20; i++) {
+            assertThat(postAskFrom(id, null, first + ", 10.0.0." + i, "192.0.2.1", question)
+                    .getResponse().getStatus())
+                    .as("request %d", i + 1)
+                    .isEqualTo(200);
+        }
+        assertThat(postAskFrom(id, null, first + ", 10.0.0.99", "192.0.2.2", question)
+                .getResponse().getStatus())
+                .isEqualTo(429);
+
+        // A different first address is a different key.
+        assertThat(postAskFrom(id, null, "203.0.113.78, 10.0.0.1", "192.0.2.1", question)
+                .getResponse().getStatus())
+                .isEqualTo(200);
+
+        // An invalid token falls back to the forwarded address.
+        assertThat(postAskFrom(id, "not.a.valid.token", "203.0.113.77, 10.0.0.1", null, question)
+                .getResponse().getStatus())
+                .isEqualTo(429);
+    }
+
+    @Test
+    void rateLimitKeyFallsBackToRemoteAddressWithoutForwardedHeader() throws Exception {
+        String id = seedKnownMatch();
+        String question = "What is the current score?";
+        String firstRemote = "192.0.2.55";
+
+        for (int i = 0; i < 20; i++) {
+            assertThat(postAskFrom(id, null, null, firstRemote, question)
+                    .getResponse().getStatus())
+                    .as("request %d", i + 1)
+                    .isEqualTo(200);
+        }
+        assertThat(postAskFrom(id, null, null, firstRemote, question)
+                .getResponse().getStatus())
+                .isEqualTo(429);
+
+        // A different remote address is a different key.
+        assertThat(postAskFrom(id, null, null, "192.0.2.56", question)
+                .getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
     @Test
     void rateLimitIsTwentyPerMinutePerUser() throws Exception {
         String id = seedKnownMatch();
