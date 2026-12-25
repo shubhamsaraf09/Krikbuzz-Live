@@ -6,6 +6,7 @@ const BASE_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 15000;
 const RECOVERY_SETTLE_MS = 300;
 const BACK_ONLINE_MS = 3000;
+export const WATCHDOG_MS = 12000;
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -38,6 +39,7 @@ export type MatchSocketState = {
   status: ConnectionStatus;
   banner: string | null;
   everConnected: boolean;
+  reconnectCount: number;
   retry: () => void;
 };
 
@@ -67,6 +69,7 @@ export function useMatchSocket(
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [banner, setBanner] = useState<string | null>(null);
   const [everConnected, setEverConnected] = useState(false);
+  const [reconnectCount, setReconnectCount] = useState(0);
 
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -79,6 +82,7 @@ export function useMatchSocket(
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recoverySettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stoppedRef = useRef(false);
   const hasConnectedRef = useRef(false);
   const isRecoveryRef = useRef(false);
@@ -103,6 +107,31 @@ export function useMatchSocket(
     setStatus('connecting');
     setBanner(null);
     setEverConnected(false);
+    setReconnectCount(0);
+
+    function clearWatchdog() {
+      if (watchdogTimerRef.current !== null) {
+        clearTimeout(watchdogTimerRef.current);
+        watchdogTimerRef.current = null;
+      }
+    }
+
+    function armWatchdog(ws: WebSocket) {
+      clearWatchdog();
+      watchdogTimerRef.current = setTimeout(() => {
+        watchdogTimerRef.current = null;
+        if (stoppedRef.current || socketRef.current !== ws) {
+          return;
+        }
+        // No message for 12 s on a live socket: drop it and reconnect with last seq.
+        handleDisconnect(ws);
+        try {
+          ws.close();
+        } catch {
+          // Ignore a close on a stale socket.
+        }
+      }, WATCHDOG_MS);
+    }
 
     function clearReconnectTimer() {
       if (reconnectTimerRef.current !== null) {
@@ -164,6 +193,7 @@ export function useMatchSocket(
       }
       socketRef.current = null;
       recoveringRef.current = false;
+      clearWatchdog();
       clearRecoveryTimers();
       isRecoveryRef.current = hasConnectedRef.current;
       if (!onlineRef.current) {
@@ -235,6 +265,10 @@ export function useMatchSocket(
     }
 
     function handleMessage(event: MessageEvent) {
+      const ws = socketRef.current;
+      if (ws) {
+        armWatchdog(ws);
+      }
       let data: unknown;
       try {
         data = typeof event.data === 'string' ? JSON.parse(event.data) : null;
@@ -304,8 +338,10 @@ export function useMatchSocket(
         hasConnectedRef.current = true;
         setEverConnected(true);
         setStatus('live');
+        armWatchdog(ws);
         if (isRecoveryRef.current) {
           isRecoveryRef.current = false;
+          setReconnectCount((count) => count + 1);
           recoveringRef.current = true;
           recoveredCountRef.current = 0;
           if (bannerTimerRef.current !== null) {
@@ -341,6 +377,7 @@ export function useMatchSocket(
         return;
       }
       clearReconnectTimer();
+      clearWatchdog();
       const ws = socketRef.current;
       socketRef.current = null;
       if (ws) {
@@ -370,6 +407,7 @@ export function useMatchSocket(
         return;
       }
       clearReconnectTimer();
+      clearWatchdog();
       attemptRef.current = 0;
       isRecoveryRef.current = hasConnectedRef.current;
       const existing = socketRef.current;
@@ -391,6 +429,7 @@ export function useMatchSocket(
     return () => {
       stoppedRef.current = true;
       clearReconnectTimer();
+      clearWatchdog();
       clearRecoveryTimers();
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
@@ -408,5 +447,5 @@ export function useMatchSocket(
 
   const retry = useCallback(() => retryRef.current(), []);
 
-  return { balls, status, banner, everConnected, retry };
+  return { balls, status, banner, everConnected, reconnectCount, retry };
 }

@@ -5,6 +5,7 @@ import {
   buildSocketUrl,
   MAX_BALLS,
   useMatchSocket,
+  WATCHDOG_MS,
 } from './useMatchSocket';
 import type { Ball } from './scoreboard';
 
@@ -230,6 +231,53 @@ describe('useMatchSocket', () => {
       vi.advanceTimersByTime(3000);
     });
     expect(result.current.banner).toBeNull();
+  });
+
+  it('closes a silent live socket after 12 s and reconnects with the last seq', () => {
+    const { result } = renderHook(() => useMatchSocket('demo'));
+    const first = FakeWebSocket.instances[0];
+    act(() => {
+      first.open();
+      first.send(ball(1));
+      first.send(ball(2));
+    });
+    expect(result.current.status).toBe('live');
+
+    act(() => {
+      vi.advanceTimersByTime(WATCHDOG_MS - 1);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(result.current.status).toBe('live');
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(first.readyState).toBe(3);
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.banner).toBe('Reconnecting. Showing balls up to #2');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(new URL(FakeWebSocket.instances[1].url).searchParams.get('since')).toBe('2');
+  });
+
+  it('resets the watchdog when messages keep arriving', () => {
+    const { result } = renderHook(() => useMatchSocket('demo'));
+    const first = FakeWebSocket.instances[0];
+    act(() => {
+      first.open();
+    });
+    for (let i = 0; i < 3; i += 1) {
+      act(() => {
+        vi.advanceTimersByTime(WATCHDOG_MS - 1000);
+        first.send(ball(i + 1));
+      });
+    }
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(result.current.status).toBe('live');
+    expect(result.current.balls.map((entry) => entry.seq)).toEqual([1, 2, 3]);
   });
 
   it('uses exponential backoff with jitter between failed reconnects', () => {
