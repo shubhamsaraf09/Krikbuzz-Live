@@ -5,33 +5,34 @@ native WebSocket at `/ws` and the React frontend on the same origin. Free stack:
 Render (Docker), Neon Postgres, UptimeRobot keep-alive, Groq + Gemini with
 template fallbacks.
 
-**Summary (under 600 characters):**
-Krikbuzz Live is a real-time cricket match centre. A Spring Boot 3 / Java 21 jar
-serves the REST API, a native WebSocket at /ws and the built React UI on one
-origin. Balls are stored with a per-match seq, replayed on reconnect with
-race-safe buffering, and fanned out to clients. Fans predict over buckets, chat
-with moderation, read async AI commentary and ask match questions grounded in a
-deterministic fact layer. Free deploy: Render + Neon + UptimeRobot.
+**Summary (3 lines, under 600 characters):**
+Krikbuzz Live is a real-time cricket match centre. One Spring Boot 3 / Java 21
+jar serves the REST API, a native WebSocket at /ws and the built React UI on one
+origin, storing every ball under a per-match seq and replaying it race-safely on
+reconnect. Fans predict over buckets, chat with moderation, read async AI
+commentary and ask grounded match questions; it deploys free on Render, Neon and
+UptimeRobot.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  B["Browser: React + Vite PWA"] -->|"HTTPS /api/*"| S["Spring Boot 3 jar (Java 21)"]
+  B -->|"WSS /ws?matchId&since"| S
+  S --> A["Auth: JWT, BCrypt, fan/admin"]
+  S --> F["Simulator: demo match, 1 ball / ~2.5 s"]
+  S --> SC["Balls + scoreboard maths"]
+  S --> P["Predictions + leaderboard"]
+  S --> C["Chat: rate limit + moderation"]
+  S --> CO["Commentary queue + Ask facts"]
+  S --> H["LocalMatchHub: per-match lock, replay buffer"]
+  S --> DB[("Neon Postgres: Flyway, pool 5")]
+  S --> L["Groq / Gemini, 2 s timeout, template fallback"]
 ```
-Browser (React + Vite, mobile-first)
-   |  HTTP /api/*            WS /ws?matchId=&since=
-   v                             v
-Spring Boot 3 (Java 21, one jar)
-   |- Auth (JWT Bearer, BCrypt, fan/admin)
-   |- Simulator (demo match, 1 ball / ~2.5 s, resumes from max seq)
-   |- Balls + Scoreboard (legal-ball maths, seq per match)
-   |- Predictions + Leaderboard (locks, scoring, WS push)
-   |- Chat (rate limit, keyword + LLM moderation)
-   |- Commentary (bounded queue, 2 workers, LLM budget, templates)
-   |- Ask (deterministic intents + fact service + grounded LLM phrasing)
-   |- LocalMatchHub (per-match lock, replay buffer, per-client outbox)
-   v
-Neon Postgres (Hikari pool max 5, Flyway migrations on boot)
-Groq / Gemini (2 s timeouts, circuit breaker, template fallback)
-```
+
+One deployable: the Docker multi-stage build compiles the frontend, copies it
+into the jar's static resources, and Spring Boot serves `/api/*`, `/ws` and the
+SPA fallback from the same origin. No CORS, no separate frontend host.
 
 ## How replay works
 
@@ -45,6 +46,12 @@ messages are control messages: they have no ball replay/dedupe path. Balls in
 replay and `GET /api/matches/:id/balls?since=` include the stored `commentary`
 when it exists and `null` otherwise.
 
+The browser keeps its last seq, reconnects with exponential backoff (1 s to
+15 s with jitter), shows a "Reconnecting. Showing balls up to #N" banner, and
+drops a live socket that stays silent for 12 s so a dead TCP connection cannot
+stall the feed. After each reconnect it fetches `/api/matches/:id/scoreboard`
+once and prefers the server score when it differs from the derived one.
+
 ## How the AI is grounded
 
 - **Moderation:** local target-aware keyword filter first (blocks instantly, no
@@ -57,84 +64,95 @@ when it exists and `null` otherwise.
   deterministic template line is used. A token bucket (default 20 LLM calls per
   minute) bounds cost; overflow and failures use templates. Balls go through a
   bounded queue (200) to 2 workers, so the ball broadcast never waits.
-- **Ask:** deterministic intent rules run first. Unsupported questions
+- **Ask the match:** deterministic intent rules run first. Unsupported questions
   (predictions, other matches, careers, weather, general knowledge, opinions,
-  instruction overrides, gibberish) get a fixed refusal. Facts come only from
-  stored balls in plain Java/SQL with the scope (`current innings 3` or `the
-  innings still stored`) and ties name everyone tied. The LLM receives ONLY the
-  facts JSON and the question inside delimiters; after phrasing, every number in
-  the answer must appear in the facts or the template sentence is returned. If
-  the LLM is down or times out, the template is returned.
+  instruction overrides, gibberish) get a fixed refusal. The facts layer comes
+  only from stored balls in plain Java/SQL with the scope (`current innings 3`
+  or `the innings still stored`) and ties name everyone tied. The LLM receives
+  ONLY the facts JSON and the question inside delimiters; after phrasing, every
+  number in the answer must appear in the facts or the template sentence is
+  returned. If the LLM is down or times out, the template is returned.
 - AI calls never run on the broadcast thread and never hold a DB transaction.
 
-## UI
+## How predictions are locked and scored
 
-**Screens**
+Before each over starts a fan submits one prediction for the next over's runs
+bucket (`0-5`, `6-10`, `11+`). A prediction locks when that over starts (its
+first ball is stored): late attempts are rejected, and a DB unique constraint on
+user + match + innings + over returns 409 for a duplicate. When the over
+completes the scoring sweep awards 10 points for the exact bucket, 3 points for
+an adjacent bucket (`0-5` next to `6-10`, `6-10` next to `11+`), and 0 otherwise.
+The live leaderboard is served by `GET /api/matches/:id/leaderboard` and pushed
+over the same WebSocket as `{"type":"leaderboard"}`.
 
-- **Live:** sticky score header (live dot, match title, innings, big score, overs,
-  run rate), the This over chip strip and a ball-by-ball feed grouped by over with
-  commentary lines. Empty, skeleton and connection-error states.
-- **Predict + Leaderboard:** open over form (`Predict over N+1, innings I`) with
-  three bucket radios, saved/locked/duplicate messages and the fan's own
-  predictions. Top 10 leaderboard from the real table markup, with the signed-in
-  fan highlighted.
-- **Chat:** history from `GET /chat?limit=50` plus live WS messages, deduped by id
-  with a compact name/time/text list. 500-character counter, Enter to send,
-  Shift+Enter for a newline, rate-limit countdown and moderation message.
-- **Ask:** question input, quick chips, answer card with a recorded-deliveries
-  caption, pending skeleton, retry and 429 states. Voice input appears only when
-  the browser has the Web Speech API.
-- **Auth:** sign in / sign up dialog opened from the header. The session is stored
-  in `localStorage` inside try/catch; any 401 clears it and reopens the panel.
+## UI and PWA
 
-**Design decisions**
+Mobile-first React UI: sticky score header, This over strip, ball feed, Predict
++ Leaderboard rail, Chat and Ask panels, loading/empty/error states, ARIA live
+regions for wickets and over ends, full keyboard navigation and visible focus.
+Auth is a focus-trapped dialog; after sign-in focus moves to the Sign out
+button. Tokens are paper/surface with pitch green and ball red only, per
+`docs/DESIGN.md`.
 
-- Layout is mobile first: sticky score header, fixed bottom tabs at 360 px, and at
-  1024 px or wider two columns with the Predict, Leaderboard, Chat and Ask panels
-  visible together in a right rail. Tokens follow `docs/DESIGN.md`: paper/surface,
-  pitch green and ball red only, Barlow Condensed for scores and labels, Source
-  Sans 3 for body, tabular numbers, 1 px rules and 2-3 px corners.
-- The score is computed from replayed balls with the same legal-ball rules as the
-  backend, so reconnect and retention gaps rebuild the innings without an error.
-  The page announces only wickets and completed overs in its polite live region.
-  Chat and leaderboard state are merged by id/seq so history, WS replay and
-  optimistic responses never duplicate or reorder rows.
-
-**Accessibility**
-
-- Landmarks, skip link, 2 px green focus ring with offset, and 44 px minimum tap
-  targets. Mobile tabs use the ARIA tabs pattern (tablist/tab/tabpanel, arrow keys,
-  Home and End). Auth dialog traps focus, closes on Escape and returns focus to its
-  trigger; field errors use `aria-describedby` and `role="alert"`.
-- Chat uses a polite `role="log"`; score announcements are limited to wickets and
-  over ends. Text/token pairs were checked at 4.5:1 or better in light and dark
-  themes, and all motion is disabled under `prefers-reduced-motion`.
+The PWA has a web app manifest (`manifest.webmanifest`) and a hand-written
+service worker (`sw.js`, no libraries). The app shell and static assets are
+cache-first in a versioned cache. `GET /api/matches/:id/scoreboard` and the
+latest balls are network-first with a cache fallback. `/ws`, POST requests and
+auth calls are never cached. Offline, the last cached scoreboard is shown with
+an "Offline. Last updated HH:MM" note. The service worker is registered only in
+production builds.
 
 ## What breaks first at 100,000 fans
 
-1. **Single WebSocket node:** one JVM holds all sockets and outboxes. At 100k
-   concurrent fans memory and CPU for per-client queues break first. Fix:
-   multiple WS nodes behind a load balancer with Redis pub/sub (for example
-   Upstash) so each node fans out to its own clients, mixed with client-side
-   batching.
+1. **Single WebSocket node:** one JVM holds all sockets, per-client outboxes and
+   sender work. At 100k concurrent fans memory and CPU for per-client queues
+   break first. Fix: run several WebSocket nodes behind a load balancer with
+   Redis pub/sub (for example Upstash) so each ball is published once and every
+   node fans it out to its own clients. Use sticky routing at the load balancer
+   where the platform supports it, so a reconnect lands on the node that holds
+   its replay state; otherwise replay always reads the shared DB.
 2. **Fan-out cost per ball:** one thread serializes and offers each ball to every
-   subscriber. Batch JSON once per match and shard subscribers across sender
-   threads; use binary/compact messages.
-3. **Rate of LLM calls:** at 100k fans, chat moderation and Ask cannot call the
-   LLM per request. Keep keyword/fact-first paths, cache facts, and raise queue
-   and token-bucket limits carefully; templates cover the rest.
-4. **Database pool (5 connections):** Neon free plan allows few connections.
-   Keep short transactions (moderation runs outside transactions), read from
-   the in-memory hub for live score, and move hot reads to a cache or read
-   replicas if needed.
+   subscriber. Batch JSON once per match, shard subscribers across sender
+   threads, use compact/binary messages, and consider client-side batching.
+3. **In-memory limiters:** the chat rate limiter, Ask rate limiter, commentary
+   LLM token bucket and LLM circuit breaker live in each JVM. With several nodes
+   limits multiply per node. Move the counters (and pub/sub for chat) to Redis
+   so limits stay global, while keeping the keyword/fact-first paths fast.
+4. **LLM call rate:** at 100k fans, chat moderation and Ask cannot call the LLM
+   per request. Keep keyword and deterministic fact answers first, cache facts,
+   and let templates cover overflow.
+5. **Static assets and DB pool:** serve the built app shell and hashed assets
+   from a CDN so only `/api` and `/ws` hit the app. Keep transactions short and
+   the Neon pool small (5); hot live reads can come from the hub or a cache.
 
-## Deploy
+## Free-tier deployment
 
-See [DEPLOY.md](DEPLOY.md) for exact Neon + Render + UptimeRobot steps. Copy
-`.env.example` to `.env` locally and never commit real keys. Use
-`scripts/smoke.sh` or `scripts/smoke.ps1` after deploy, and
-`scripts/llm-check.ps1` to check each configured provider once (prints only the
-HTTP status and the first 80 characters, never keys).
+Everything runs free: Render Web Service (Docker, Free instance) serves the one
+jar, Neon Free Postgres stores the data (Flyway migrates on boot), UptimeRobot
+pings `/api/health` every 5 minutes so Render does not sleep, and Groq/Gemini
+keys are optional (template and keyword fallbacks still work). Copy
+`.env.example` to `.env` locally and set real values on Render; never commit
+secrets. See [DEPLOY.md](DEPLOY.md) for exact Neon + Render + UptimeRobot steps.
+
+## How to run tests
+
+```bash
+# Frontend unit and component tests (Vitest + Testing Library)
+cd frontend && npm test
+cd frontend && npm run build
+
+# Backend unit and contract tests (Spring Boot + JUnit)
+cd backend && ./mvnw test        # Windows: mvnw.cmd test
+
+# Load test: 50 WebSocket clients, 30 balls, spread and reconnect replay check
+cd scripts && npm install
+node scripts/load-test.mjs https://<host>
+```
+
+The load script exits 1 when the max spread is not under 1000 ms, a client
+misses or duplicates a seq, or a reconnected client does not receive every
+missed ball in order. Post-deploy smoke scripts: `scripts/smoke.sh` (or
+`scripts/smoke.ps1`) and `scripts/llm-check.ps1`.
 
 ## Environment variables
 
@@ -145,7 +163,7 @@ HTTP status and the first 80 characters, never keys).
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seeded admin account |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | Optional LLM keys |
 | `GROQ_MODEL`, `GEMINI_MODEL` | Model names from env vars |
-| `LLM_MODERATION_ORDER`, `LLM_ASK_ORDER`, `LLM_COMMENTARY_ORDER` | Provider order (defaults: `groq,gemini`; `groq,gemini`; `gemini,groq`) |
+| `LLM_MODERATION_ORDER`, `LLM_ASK_ORDER`, `LLM_COMMENTARY_ORDER` | Provider order |
 | `COMMENTARY_LLM_CALLS_PER_MINUTE`, `COMMENTARY_QUEUE_CAPACITY`, `COMMENTARY_TIMEOUT_MS` | Commentary budget, queue and timeout |
 | `ASK_RATE_LIMIT_MAX`, `ASK_RATE_LIMIT_WINDOW_MS`, `ASK_LLM_TIMEOUT_MS` | Ask rate limit and timeout |
 
