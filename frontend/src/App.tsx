@@ -1,46 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AskPanel } from './components/AskPanel';
+import { AuthPanel } from './components/AuthPanel';
 import { BallFeed } from './components/BallFeed';
+import { ChatPanel } from './components/ChatPanel';
+import { LeaderboardPanel } from './components/LeaderboardPanel';
+import { PredictPanel } from './components/PredictPanel';
 import { ScoreHeader } from './components/ScoreHeader';
+import { TabBar } from './components/TabBar';
+import type { TabId, TabItem } from './components/TabBar';
 import { ThisOver } from './components/ThisOver';
+import { apiRequest, isUnauthorizedError } from './lib/api';
+import type { AuthSession } from './lib/auth';
+import { clearSession, loadSession, saveSession } from './lib/auth';
+import type { ChatEntry } from './lib/chat';
+import { mergeChatMessages } from './lib/chat';
 import {
   announcementForBall,
+  BALLS_PER_OVER,
   computeInnings,
   currentInnings,
   thisOver,
 } from './lib/scoreboard';
 import { useMatchSocket } from './lib/useMatchSocket';
+import type { LeaderboardEntry } from './lib/useMatchSocket';
 import './App.css';
 
-type TabId = 'live' | 'predict' | 'chat' | 'ask';
-
-const TABS: { id: TabId; label: string }[] = [
+const TABS: TabItem[] = [
   { id: 'live', label: 'Live' },
   { id: 'predict', label: 'Predict' },
   { id: 'chat', label: 'Chat' },
   { id: 'ask', label: 'Ask' },
-];
-
-const RAIL_SECTIONS = [
-  {
-    id: 'predict',
-    title: 'Predict',
-    text: 'Predictions for the next over will appear here.',
-  },
-  {
-    id: 'leaderboard',
-    title: 'Leaderboard',
-    text: 'The leaderboard will appear here.',
-  },
-  {
-    id: 'chat',
-    title: 'Chat',
-    text: 'Match chat will appear here.',
-  },
-  {
-    id: 'ask',
-    title: 'Ask',
-    text: 'Ask the match will appear here.',
-  },
 ];
 
 export function matchIdFromPath(pathname: string): string {
@@ -114,21 +103,70 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function PlaceholderPanel({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="placeholder-panel">
-      <h2 className="section-label">{title}</h2>
-      <p className="placeholder-text">{text}</p>
-    </div>
-  );
-}
-
 function App() {
   const matchId = matchIdFromPath(window.location.pathname);
   const fallbackTitle = matchId === 'demo' ? 'Demo Match' : `Match ${matchId}`;
   const [matchTitle, setMatchTitle] = useState(fallbackTitle);
   const [activeTab, setActiveTab] = useState<TabId>('live');
-  const { balls, status, banner, everConnected, retry } = useMatchSocket(matchId);
+
+  const [session, setSession] = useState<AuthSession | null>(() => loadSession());
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[] | null>(null);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [leaderboardReload, setLeaderboardReload] = useState(0);
+
+  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
+  const [chatLoading, setChatLoading] = useState(true);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [chatReload, setChatReload] = useState(0);
+
+  const handleLeaderboard = useCallback((entries: LeaderboardEntry[]) => {
+    setLeaderboard(entries);
+    setLeaderboardError(null);
+  }, []);
+
+  const appendChatMessage = useCallback((message: ChatEntry) => {
+    setChatMessages((previous) => mergeChatMessages(previous, [message]));
+  }, []);
+
+  const { balls, status, banner, everConnected, retry } = useMatchSocket(matchId, {
+    onLeaderboard: handleLeaderboard,
+    onChat: appendChatMessage,
+  });
+
+  const handleSignIn = useCallback(() => {
+    setAuthNotice(null);
+    setAuthOpen(true);
+  }, []);
+
+  const handleAuthenticated = useCallback((next: AuthSession) => {
+    setSession(next);
+    saveSession(next);
+    setAuthOpen(false);
+    setAuthNotice(null);
+  }, []);
+
+  const handleSignOut = useCallback(() => {
+    clearSession();
+    setSession(null);
+  }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    clearSession();
+    setSession(null);
+    setAuthNotice('Your session ended. Sign in again.');
+    setAuthOpen(true);
+  }, []);
+
+  const handleRetryLeaderboard = useCallback(() => {
+    setLeaderboardReload((value) => value + 1);
+  }, []);
+
+  const handleRetryChat = useCallback(() => {
+    setChatReload((value) => value + 1);
+  }, []);
 
   const [announcement, setAnnouncement] = useState('');
   const [newBallSeq, setNewBallSeq] = useState<number | null>(null);
@@ -145,6 +183,9 @@ function App() {
   const inningsNumber = currentInnings(balls);
   const score = loading ? null : computeInnings(balls, inningsNumber ?? 1);
   const overBalls = hasBalls ? thisOver(balls, inningsNumber ?? undefined) : [];
+  const predictOverKey = score
+    ? `${score.innings}:${Math.floor(score.legalBalls / BALLS_PER_OVER)}:${score.complete ? 1 : 0}`
+    : `loading:${balls.length}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +216,72 @@ function App() {
       cancelled = true;
     };
   }, [matchId, fallbackTitle]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLeaderboardError(null);
+    setLeaderboard(null);
+    apiRequest<{ leaderboard?: LeaderboardEntry[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/leaderboard`,
+    )
+      .then((data) => {
+        if (!cancelled) {
+          setLeaderboard(Array.isArray(data.leaderboard) ? data.leaderboard : []);
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        if (isUnauthorizedError(error)) {
+          handleUnauthorized();
+          return;
+        }
+        setLeaderboardError('Cannot load the leaderboard.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId, leaderboardReload, handleUnauthorized]);
+
+  useEffect(() => {
+    setChatMessages([]);
+    setChatError(null);
+  }, [matchId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setChatLoading(true);
+    setChatError(null);
+    apiRequest<{ messages?: ChatEntry[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat?limit=50`,
+    )
+      .then((data) => {
+        if (!cancelled) {
+          setChatMessages((previous) =>
+            mergeChatMessages(previous, Array.isArray(data.messages) ? data.messages : []),
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        if (isUnauthorizedError(error)) {
+          handleUnauthorized();
+          return;
+        }
+        setChatError('Cannot load chat.');
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setChatLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId, chatReload, handleUnauthorized]);
 
   useEffect(() => {
     if (score) {
@@ -238,8 +345,9 @@ function App() {
   const livePanel = (
     <section
       id="panel-live"
+      role="tabpanel"
+      aria-labelledby="tab-live"
       className={`tab-panel tab-panel--live${activeTab === 'live' ? ' is-active' : ''}`}
-      aria-label="Live"
       aria-busy={loading || undefined}
     >
       {loading ? (
@@ -263,9 +371,24 @@ function App() {
         Skip to match
       </a>
 
+      {authOpen ? (
+        <AuthPanel
+          notice={authNotice}
+          onClose={() => setAuthOpen(false)}
+          onAuthenticated={handleAuthenticated}
+        />
+      ) : null}
+
       <div className="layout">
         <div className="left-column">
-          <ScoreHeader matchTitle={matchTitle} status={status} score={score} />
+          <ScoreHeader
+            matchTitle={matchTitle}
+            status={status}
+            score={score}
+            userName={session?.user.name ?? null}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+          />
 
           {banner ? (
             <div className="connection-banner" role="status">
@@ -275,57 +398,76 @@ function App() {
 
           <main id="main" className="main-column" tabIndex={-1}>
             {livePanel}
-            <section
-              id="panel-predict"
-              className={`tab-panel${activeTab === 'predict' ? ' is-active' : ''}`}
-              aria-label="Predict"
-            >
-              <PlaceholderPanel
-                title="Predict"
-                text="Predictions for the next over will appear here."
-              />
-            </section>
-            <section
-              id="panel-chat"
-              className={`tab-panel${activeTab === 'chat' ? ' is-active' : ''}`}
-              aria-label="Chat"
-            >
-              <PlaceholderPanel title="Chat" text="Match chat will appear here." />
-            </section>
-            <section
-              id="panel-ask"
-              className={`tab-panel${activeTab === 'ask' ? ' is-active' : ''}`}
-              aria-label="Ask"
-            >
-              <PlaceholderPanel title="Ask" text="Ask the match will appear here." />
-            </section>
           </main>
         </div>
 
-        <aside className="rail" aria-label="Match features">
-          {RAIL_SECTIONS.map((section) => (
-            <section className="rail-section" key={section.id} aria-label={section.title}>
-              <h2 className="section-label">{section.title}</h2>
-              <p className="placeholder-text">{section.text}</p>
-            </section>
-          ))}
+        <aside
+          className={`rail${activeTab !== 'live' ? ' rail--active' : ''}`}
+          aria-label="Match features"
+        >
+          <section
+            id="panel-predict"
+            role="tabpanel"
+            aria-labelledby="tab-predict"
+            className={`rail-panel${activeTab === 'predict' ? ' is-active' : ''}`}
+          >
+            <PredictPanel
+              matchId={matchId}
+              session={session}
+              overKey={predictOverKey}
+              onUnauthorized={handleUnauthorized}
+              onSignIn={handleSignIn}
+            />
+          </section>
+
+          <section
+            className={`rail-panel${activeTab === 'predict' ? ' is-active' : ''}`}
+            aria-label="Leaderboard"
+          >
+            <LeaderboardPanel
+              entries={leaderboard}
+              currentUserId={session?.user.id ?? null}
+              loading={leaderboard === null && !leaderboardError}
+              error={leaderboardError}
+              onRetry={handleRetryLeaderboard}
+            />
+          </section>
+
+          <section
+            id="panel-chat"
+            role="tabpanel"
+            aria-labelledby="tab-chat"
+            className={`rail-panel${activeTab === 'chat' ? ' is-active' : ''}`}
+          >
+            <ChatPanel
+              matchId={matchId}
+              session={session}
+              messages={chatMessages}
+              historyLoading={chatLoading}
+              historyError={chatError}
+              onRetryHistory={handleRetryChat}
+              onUnauthorized={handleUnauthorized}
+              onSignIn={handleSignIn}
+              onMessageSent={appendChatMessage}
+            />
+          </section>
+
+          <section
+            id="panel-ask"
+            role="tabpanel"
+            aria-labelledby="tab-ask"
+            className={`rail-panel${activeTab === 'ask' ? ' is-active' : ''}`}
+          >
+            <AskPanel
+              matchId={matchId}
+              session={session}
+              onUnauthorized={handleUnauthorized}
+            />
+          </section>
         </aside>
       </div>
 
-      <nav className="tab-bar" aria-label="Match sections">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            className="tab-button"
-            aria-pressed={activeTab === tab.id}
-            aria-controls={`panel-${tab.id}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      <TabBar tabs={TABS} activeTab={activeTab} onChange={setActiveTab} />
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}

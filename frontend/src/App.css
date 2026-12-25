@@ -26,40 +26,25 @@
 
 .rail {
   display: none;
+  min-width: 0;
 }
 
-.tab-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  background: var(--surface);
-  border-top: 1px solid var(--rule);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+.rail--active {
+  display: block;
 }
 
-.tab-button {
-  min-height: 48px;
-  min-width: 44px;
-  padding: 0 4px;
-  border: 0;
-  border-top: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-condensed);
-  font-size: 0.95rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  cursor: pointer;
+.rail-panel {
+  display: none;
+  border-bottom: 1px solid var(--rule);
+  min-width: 0;
 }
 
-.tab-button[aria-pressed='true'] {
-  color: var(--ink);
-  border-top-color: var(--green);
+.rail-panel.is-active {
+  display: block;
+}
+
+.rail-panel:last-child {
+  border-bottom: 0;
 }
 
 .connection-banner {
@@ -77,16 +62,6 @@
   font-size: 0.82rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.placeholder-panel {
-  padding: 16px 12px;
-}
-
-.placeholder-text {
-  margin: 4px 0 0;
-  font-size: 0.86rem;
   color: var(--muted);
 }
 
@@ -179,18 +154,9 @@
   align-self: flex-end;
 }
 
-.rail-section {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.rail-section:last-child {
-  border-bottom: 0;
-}
-
 @media (min-width: 1024px) {
   .layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) 360px;
     max-width: 1180px;
     margin: 0 auto;
   }
@@ -222,11 +188,10 @@
     background: var(--surface);
   }
 
-  .tab-bar {
-    display: none;
+  .rail-panel {
+    display: block;
   }
 
-  .placeholder-panel,
   .state-block,
   .skeleton-panel {
     padding-left: 16px;
