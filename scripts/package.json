@@ -1,0 +1,12 @@
+{
+  "name": "krikbuzz-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Load and smoke test scripts for Krikbuzz Live",
+  "scripts": {
+    "load-test": "node load-test.mjs"
+  },
+  "devDependencies": {
+    "ws": "^8.18.0"
+  }
+}
