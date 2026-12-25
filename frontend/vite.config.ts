@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // In production the built files are served by Spring Boot on the same origin,
@@ -11,5 +11,8 @@ export default defineConfig({
       '/api': { target: 'http://localhost:8080', changeOrigin: true },
       '/ws': { target: 'ws://localhost:8080', ws: true },
     },
+  },
+  test: {
+    environment: 'jsdom',
   },
 });

@@ -1,0 +1,139 @@
+.score-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.score-header__top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 20px;
+  font-family: var(--font-condensed);
+  font-weight: 600;
+  font-size: 0.82rem;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
+  flex: 0 0 auto;
+}
+
+.live-dot--on {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+.status-text {
+  flex: 0 0 auto;
+}
+
+.match-title {
+  margin: 0;
+  font-family: var(--font-condensed);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.innings-label {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.score-header__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 4.4rem;
+}
+
+.score-block {
+  min-width: 0;
+}
+
+.score-value {
+  display: inline-block;
+  font-family: var(--font-condensed);
+  font-weight: 700;
+  font-size: clamp(3.1rem, 15vw, 4.9rem);
+  line-height: 0.9;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  animation: score-highlight 300ms ease-out;
+}
+
+.score-sep {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.score-meta {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding-bottom: 3px;
+}
+
+.score-meta__item {
+  min-width: 52px;
+}
+
+.score-meta__item dt {
+  margin: 0;
+  font-family: var(--font-condensed);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.score-meta__item dd {
+  margin: 0;
+  font-family: var(--font-condensed);
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes score-highlight {
+  from {
+    background-color: var(--highlight);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@media (min-width: 1024px) {
+  .score-header {
+    padding: 10px 16px 12px;
+  }
+
+  .score-value {
+    font-size: 5.25rem;
+  }
+}

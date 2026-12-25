@@ -1,0 +1,63 @@
+.ball-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-condensed);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+
+.ball-chip--dot {
+  padding: 0;
+}
+
+.ball-chip__dot {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.ball-chip--four {
+  border: 2px solid var(--green);
+  color: var(--green);
+  background: transparent;
+}
+
+.ball-chip--six {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.ball-chip--wicket {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--on-red);
+}
+
+.ball-chip--wide,
+.ball-chip--noball {
+  border: 2px solid var(--amber);
+  color: var(--amber);
+  background: transparent;
+}
+
+.ball-chip--bye,
+.ball-chip--legbye {
+  border-color: var(--muted);
+  color: var(--muted);
+  background: transparent;
+}

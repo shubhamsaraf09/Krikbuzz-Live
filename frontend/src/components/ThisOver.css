@@ -1,0 +1,26 @@
+.this-over {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.this-over__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.this-over__empty {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+@media (min-width: 1024px) {
+  .this-over {
+    padding: 10px 16px;
+  }
+}
