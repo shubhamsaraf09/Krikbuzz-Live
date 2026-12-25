@@ -6,6 +6,9 @@ type ScoreHeaderProps = {
   matchTitle: string;
   status: ConnectionStatus;
   score: InningsScore | null;
+  userName?: string | null;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 };
 
 function statusText(status: ConnectionStatus): string {
@@ -21,7 +24,14 @@ function statusText(status: ConnectionStatus): string {
   }
 }
 
-export function ScoreHeader({ matchTitle, status, score }: ScoreHeaderProps) {
+export function ScoreHeader({
+  matchTitle,
+  status,
+  score,
+  userName,
+  onSignIn,
+  onSignOut,
+}: ScoreHeaderProps) {
   return (
     <header className="score-header" aria-label="Match score">
       <div className="score-header__top">
@@ -32,6 +42,22 @@ export function ScoreHeader({ matchTitle, status, score }: ScoreHeaderProps) {
         <span className="status-text">{statusText(status)}</span>
         <h1 className="match-title">{matchTitle}</h1>
         {score ? <span className="innings-label">Innings {score.innings}</span> : null}
+        <div className="account-controls">
+          {userName ? (
+            <>
+              <span className="account-name" title={userName}>
+                {userName}
+              </span>
+              <button type="button" className="header-button" onClick={onSignOut}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <button type="button" className="header-button" onClick={onSignIn}>
+              Sign in
+            </button>
+          )}
+        </div>
       </div>
 
       {score ? (

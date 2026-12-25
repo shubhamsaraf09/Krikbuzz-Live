@@ -12,8 +12,9 @@
 
 .score-header__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 4px 7px;
   min-height: 20px;
   font-family: var(--font-condensed);
   font-weight: 600;
@@ -43,6 +44,8 @@
 
 .match-title {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-condensed);
   font-size: 1rem;
   font-weight: 600;
@@ -54,10 +57,29 @@
 }
 
 .innings-label {
-  margin-left: auto;
   flex: 0 0 auto;
   color: var(--ink);
   font-weight: 600;
+}
+
+.account-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.account-name {
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .score-header__main {
@@ -135,5 +157,9 @@
 
   .score-value {
     font-size: 5.25rem;
+  }
+
+  .account-name {
+    max-width: 160px;
   }
 }
