@@ -67,6 +67,49 @@ when it exists and `null` otherwise.
   the LLM is down or times out, the template is returned.
 - AI calls never run on the broadcast thread and never hold a DB transaction.
 
+## UI
+
+**Screens**
+
+- **Live:** sticky score header (live dot, match title, innings, big score, overs,
+  run rate), the This over chip strip and a ball-by-ball feed grouped by over with
+  commentary lines. Empty, skeleton and connection-error states.
+- **Predict + Leaderboard:** open over form (`Predict over N+1, innings I`) with
+  three bucket radios, saved/locked/duplicate messages and the fan's own
+  predictions. Top 10 leaderboard from the real table markup, with the signed-in
+  fan highlighted.
+- **Chat:** history from `GET /chat?limit=50` plus live WS messages, deduped by id
+  with a compact name/time/text list. 500-character counter, Enter to send,
+  Shift+Enter for a newline, rate-limit countdown and moderation message.
+- **Ask:** question input, quick chips, answer card with a recorded-deliveries
+  caption, pending skeleton, retry and 429 states. Voice input appears only when
+  the browser has the Web Speech API.
+- **Auth:** sign in / sign up dialog opened from the header. The session is stored
+  in `localStorage` inside try/catch; any 401 clears it and reopens the panel.
+
+**Design decisions**
+
+- Layout is mobile first: sticky score header, fixed bottom tabs at 360 px, and at
+  1024 px or wider two columns with the Predict, Leaderboard, Chat and Ask panels
+  visible together in a right rail. Tokens follow `docs/DESIGN.md`: paper/surface,
+  pitch green and ball red only, Barlow Condensed for scores and labels, Source
+  Sans 3 for body, tabular numbers, 1 px rules and 2-3 px corners.
+- The score is computed from replayed balls with the same legal-ball rules as the
+  backend, so reconnect and retention gaps rebuild the innings without an error.
+  The page announces only wickets and completed overs in its polite live region.
+  Chat and leaderboard state are merged by id/seq so history, WS replay and
+  optimistic responses never duplicate or reorder rows.
+
+**Accessibility**
+
+- Landmarks, skip link, 2 px green focus ring with offset, and 44 px minimum tap
+  targets. Mobile tabs use the ARIA tabs pattern (tablist/tab/tabpanel, arrow keys,
+  Home and End). Auth dialog traps focus, closes on Escape and returns focus to its
+  trigger; field errors use `aria-describedby` and `role="alert"`.
+- Chat uses a polite `role="log"`; score announcements are limited to wickets and
+  over ends. Text/token pairs were checked at 4.5:1 or better in light and dark
+  themes, and all motion is disabled under `prefers-reduced-motion`.
+
 ## What breaks first at 100,000 fans
 
 1. **Single WebSocket node:** one JVM holds all sockets and outboxes. At 100k
@@ -113,8 +156,10 @@ HTTP status and the first 80 characters, never keys).
 - `GET /api/matches`, `GET /api/matches/:id/balls?since=`, `GET /api/matches/:id/scoreboard`
 - `WS /ws?matchId=<id>&since=<seq>`: balls `{"type":"ball","seq":...}`, plus
   `commentary`, `chat` and `leaderboard` control messages
-- `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`
-- `POST /api/matches/:id/chat` (token, 429/422)
+- `GET /api/matches/:id/predictions/open`, `GET /api/matches/:id/predictions/mine`
+  (token for mine), `POST /api/matches/:id/predictions`,
+  `GET /api/matches/:id/leaderboard`
+- `GET /api/matches/:id/chat?limit=50`, `POST /api/matches/:id/chat` (token, 429/422)
 - `POST /api/matches/:id/ask {question}` -> `{"answer":"..."}` (public, 20/min
   per user or IP, 404 unknown match, 400 empty or over 300 characters, 429)
 - `POST /api/matches/:id/simulate` (admin only)
