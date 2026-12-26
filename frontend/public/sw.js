@@ -17,7 +17,7 @@ const ICON_PATHS = [
   '/icon-maskable-512.png',
   '/apple-touch-icon.png',
 ];
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', ...ICON_PATHS];
 const VALID_CACHES = [SHELL_CACHE, DATA_CACHE];
 const CACHED_AT_HEADER = 'X-Krikbuzz-Cached-At';
 

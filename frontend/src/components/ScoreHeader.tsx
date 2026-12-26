@@ -26,6 +26,27 @@ function statusText(status: ConnectionStatus): string {
   }
 }
 
+function BrandMark() {
+  return (
+    <svg
+      className="brand-mark"
+      width="24"
+      height="24"
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect width="64" height="64" rx="10" fill="#1F5B3A" />
+      <g transform="rotate(45 32 32)">
+        <rect x="28.5" y="38" width="7" height="18" rx="2" fill="#F4F1EA" />
+        <rect x="28.5" y="44" width="7" height="5" fill="#1F5B3A" />
+        <path d="M25 16 Q25 10 31 10 H33 Q39 10 39 16 V39 H25 Z" fill="#F4F1EA" />
+      </g>
+      <circle cx="44" cy="41" r="5.5" fill="#B3261E" />
+    </svg>
+  );
+}
+
 export function ScoreHeader({
   matchTitle,
   status,
@@ -38,6 +59,10 @@ export function ScoreHeader({
   return (
     <header className="score-header" aria-label="Match score">
       <div className="score-header__top">
+        <span className="brand">
+          <BrandMark />
+          <span className="brand-name">Krikbuzz Live</span>
+        </span>
         <span
           className={`live-dot${status === 'live' ? ' live-dot--on' : ''}`}
           aria-hidden="true"
