@@ -1,11 +1,23 @@
 // Krikbuzz Live service worker. Hand-written, no libraries.
-// - App shell and static assets: cache-first in a versioned cache.
+// - Navigation and /index.html: network-first (3 s timeout), cached index fallback.
+// - /assets/* (hashed, immutable): cache-first.
+// - favicon, icons and manifest: stale-while-revalidate.
 // - GET /api/matches/:id/scoreboard and /balls: network-first, cache fallback.
 // - Never caches /ws, POST requests or auth calls.
 
-const SHELL_CACHE = 'krikbuzz-shell-v1';
-const DATA_CACHE = 'krikbuzz-data-v1';
-const APP_SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+const SHELL_CACHE = 'krikbuzz-shell-v2';
+const DATA_CACHE = 'krikbuzz-data-v2';
+const NAV_TIMEOUT_MS = 3000;
+const INDEX_PATH = '/index.html';
+const ICON_PATHS = [
+  '/favicon.svg',
+  '/icon-maskable.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
+];
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 const VALID_CACHES = [SHELL_CACHE, DATA_CACHE];
 const CACHED_AT_HEADER = 'X-Krikbuzz-Cached-At';
 
@@ -30,13 +42,20 @@ function isNeverCached(pathname) {
   );
 }
 
-function isStaticAsset(request, url) {
+function isNavigation(request, url) {
   return (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname === '/favicon.svg' ||
-    url.pathname === '/manifest.webmanifest' ||
-    ['style', 'script', 'font', 'image'].includes(request.destination)
+    request.mode === 'navigate' ||
+    url.pathname === INDEX_PATH ||
+    url.pathname === '/'
   );
+}
+
+function isHashedAsset(url) {
+  return url.pathname.startsWith('/assets/');
+}
+
+function isRevalidatedAsset(url) {
+  return ICON_PATHS.includes(url.pathname) || url.pathname === '/manifest.webmanifest';
 }
 
 self.addEventListener('install', (event) => {
@@ -59,11 +78,37 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function cacheFirstShell(request, fallbackPath) {
+async function cachedIndex() {
   const cache = await caches.open(SHELL_CACHE);
-  const cached =
-    (await cache.match(request)) ||
-    (fallbackPath ? await cache.match(fallbackPath) : undefined);
+  return (await cache.match(INDEX_PATH)) || (await cache.match('/'));
+}
+
+// Network-first for navigations: a fresh app shell always points at the current
+// hashed assets. A slow network gets a 3 s timeout, then the cached shell.
+async function networkFirstIndex(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NAV_TIMEOUT_MS);
+  try {
+    const response = await fetch(request, { signal: controller.signal });
+    if (response.ok) {
+      await cache.put(INDEX_PATH, response.clone());
+    }
+    return response;
+  } catch (error) {
+    const cached = await cachedIndex();
+    if (cached) {
+      return cached;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cacheFirstAsset(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(request);
   if (cached) {
     return cached;
   }
@@ -72,6 +117,22 @@ async function cacheFirstShell(request, fallbackPath) {
     await cache.put(request, response.clone());
   }
   return response;
+}
+
+async function staleWhileRevalidate(event, request) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(request);
+  const network = fetch(request).then(async (response) => {
+    if (response.ok) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  });
+  if (cached) {
+    event.waitUntil(network.catch(() => {}));
+    return cached;
+  }
+  return network;
 }
 
 function dataCacheKey(request, url) {
@@ -130,16 +191,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirstData(request, url));
     return;
   }
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      cacheFirstShell(request, '/index.html').catch(async () => {
-        const cache = await caches.open(SHELL_CACHE);
-        return (await cache.match('/')) || Response.error();
-      }),
-    );
+  if (isNavigation(request, url)) {
+    event.respondWith(networkFirstIndex(request));
     return;
   }
-  if (isStaticAsset(request, url)) {
-    event.respondWith(cacheFirstShell(request));
+  if (isHashedAsset(url)) {
+    event.respondWith(cacheFirstAsset(request));
+    return;
+  }
+  if (isRevalidatedAsset(url)) {
+    event.respondWith(staleWhileRevalidate(event, request));
   }
 });

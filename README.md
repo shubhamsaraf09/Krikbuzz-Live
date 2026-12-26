@@ -92,12 +92,35 @@ button. Tokens are paper/surface with pitch green and ball red only, per
 `docs/DESIGN.md`.
 
 The PWA has a web app manifest (`manifest.webmanifest`) and a hand-written
-service worker (`sw.js`, no libraries). The app shell and static assets are
-cache-first in a versioned cache. `GET /api/matches/:id/scoreboard` and the
-latest balls are network-first with a cache fallback. `/ws`, POST requests and
-auth calls are never cached. Offline, the last cached scoreboard is shown with
-an "Offline. Last updated HH:MM" note. The service worker is registered only in
-production builds.
+service worker (`sw.js`, no libraries). `/ws`, POST requests and auth calls are
+never cached. Offline, the last cached scoreboard is shown with an "Offline.
+Last updated HH:MM" note. The service worker is registered only in production
+builds.
+
+## Service worker strategy
+
+Caches are versioned (`krikbuzz-shell-v2`, `krikbuzz-data-v2`). The shell cache
+holds `/index.html`, the icons and the manifest, plus the hashed `/assets/*`
+files. The data cache holds the last scoreboard and balls response per match;
+both are network-first with a cache fallback.
+
+- **Navigations and `/index.html`:** network-first with a 3 s timeout. The
+  cached `index.html` is used only when the network fails or is offline, and the
+  cached copy is updated on every successful response.
+- **`/assets/*`:** cache-first. Vite gives these files a content hash in the
+  name, so a file at a given URL never changes.
+- **Favicon, icons and manifest:** stale-while-revalidate, so they refresh in
+  the background.
+- **Never cached:** `/ws`, POST requests and `/api/auth`.
+
+Why `index.html` is network-first: each deploy changes the hashed JS and CSS
+names. A cache-first `index.html` would point at old files that no longer exist
+and show a blank page. The backend sends `Cache-Control: no-cache` for `/sw.js`,
+`/index.html` and `/manifest.webmanifest`, and a one-year immutable cache for
+hashed `/assets/**`. New service worker versions install in the background,
+call `skipWaiting` and `clients.claim`, and delete old caches on activate. A
+returning fan gets the new worker, then its next navigation fetches the fresh
+`index.html` and the new asset names.
 
 ## What breaks first at 100,000 fans
 
