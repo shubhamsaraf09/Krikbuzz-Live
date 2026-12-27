@@ -98,6 +98,37 @@ describe('AuthPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('requires a sign-up password of 6 to 72 characters', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(201, {
+        token: 'token-6',
+        user: { id: 6, email: 'six@test.local', name: 'Six Fan', role: 'fan' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open auth' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Need an account? Sign up' }));
+
+    expect(screen.getByText('At least 6 characters')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'six@test.local' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Six Fan' } });
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '12345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    expect(screen.getByText('Use at least 6 characters.')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a'.repeat(73) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    expect(screen.getByText('Use at most 72 characters.')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    await waitFor(() => expect(screen.getByTestId('session-name').textContent).toBe('Six Fan'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('handles storage that throws', () => {
     const session = {
       token: 'token-1',

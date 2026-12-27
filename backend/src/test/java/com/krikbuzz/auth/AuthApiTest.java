@@ -202,6 +202,26 @@ class AuthApiTest {
     }
 
     @Test
+    void signupAcceptsSixCharacterPasswordAndRejectsOver72() throws Exception {
+        String email = uniqueEmail();
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"123456","name":"Six Pass"}
+                                """.formatted(email)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.email").value(email));
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s","name":"Long Pass"}
+                                """.formatted(uniqueEmail(), "a".repeat(73))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").exists());
+    }
+
+    @Test
     void loginValidationErrorsReturn400() throws Exception {
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -66,8 +66,8 @@ export function AuthPanel({ notice, onClose, onAuthenticated }: AuthPanelProps) 
     }
     if (!password) {
       next.password = 'Enter your password.';
-    } else if (mode === 'signup' && password.length < 8) {
-      next.password = 'Use at least 8 characters.';
+    } else if (mode === 'signup' && password.length < 6) {
+      next.password = 'Use at least 6 characters.';
     } else if (mode === 'signup' && password.length > 72) {
       next.password = 'Use at most 72 characters.';
     }
@@ -248,7 +248,7 @@ export function AuthPanel({ notice, onClose, onAuthenticated }: AuthPanelProps) 
             />
             {mode === 'signup' ? (
               <p id="auth-password-hint" className="field-hint">
-                At least 8 characters
+                At least 6 characters
               </p>
             ) : null}
             {errors.password ? (
