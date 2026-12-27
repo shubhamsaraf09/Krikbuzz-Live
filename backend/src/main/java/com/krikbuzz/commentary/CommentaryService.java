@@ -61,6 +61,50 @@ public class CommentaryService {
 
     private static final Logger log = LoggerFactory.getLogger(CommentaryService.class);
     private static final Pattern NUMBER = Pattern.compile("\\d+");
+    private static final Pattern WORD = Pattern.compile("\\b[a-z]+\\b");
+    private static final Pattern CAPITALISED = Pattern.compile("\\b[A-Z][A-Za-z'.\\-]*");
+
+    private static final Pattern WICKET_WORDS = Pattern.compile(
+            "\\b(out|bowled|caught|lbw|stumped|wicket|wickets|dismissed|dismissal|departs|gone)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern FOUR_WORDS = Pattern.compile(
+            "\\b(four|fours|boundary)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SIX_WORDS = Pattern.compile(
+            "\\b(six|sixes|maximum)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WIDE_WORD = Pattern.compile(
+            "\\bwide(s)?\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NO_BALL_WORD = Pattern.compile(
+            "\\bno[-\\s]?ball(s)?\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BYE_WORD = Pattern.compile(
+            "\\b(leg[-\\s])?bye(s)?\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern OVER_WORD = Pattern.compile(
+            "\\bovers?\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SINGLE_WORD = Pattern.compile(
+            "\\bsingle\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DOT_OR_NO_RUN = Pattern.compile(
+            "\\b(dot|no\\s+runs?)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DISMISSAL_WORDS = Pattern.compile(
+            "\\b(out|bowled|caught|lbw|stumped|wicket|dismissed|dismissal|run out)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Map<String, Integer> NUMBER_WORDS = numberWords();
+
+    private static Map<String, Integer> numberWords() {
+        Map<String, Integer> words = new java.util.HashMap<>();
+        String[] cardinals = {"one", "two", "three", "four", "five", "six", "seven",
+                "eight", "nine", "ten"};
+        for (int i = 0; i < cardinals.length; i++) {
+            words.put(cardinals[i], i + 1);
+        }
+        String[] ordinals = {"first", "second", "third", "fourth", "fifth", "sixth",
+                "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth",
+                "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
+                "eighteenth", "nineteenth", "twentieth"};
+        for (int i = 0; i < ordinals.length; i++) {
+            words.put(ordinals[i], i + 1);
+        }
+        return words;
+    }
 
     private final CommentaryRepository repository;
     private final CommentaryProperties properties;
@@ -180,8 +224,7 @@ public class CommentaryService {
         }
     }
 
-    /** Prompt with ONLY the listed fields of this ball. */
-    String prompt(BallView ball) {
+    private Map<String, Object> ballData(BallView ball) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("overBall", ball.over() + "." + ball.ballInOver());
         data.put("batter", ball.batter());
@@ -192,9 +235,14 @@ public class CommentaryService {
         data.put("extraRuns", ball.extraRuns());
         data.put("wicket", ball.wicket());
         data.put("wicketKind", ball.wicketKind());
+        return data;
+    }
+
+    /** Prompt with ONLY the listed fields of this ball. */
+    String prompt(BallView ball) {
         String json;
         try {
-            json = objectMapper.writeValueAsString(data);
+            json = objectMapper.writeValueAsString(ballData(ball));
         } catch (Exception ex) {
             json = "{}";
         }
@@ -203,7 +251,8 @@ public class CommentaryService {
 
     /**
      * Accepts only a single line of at most 160 characters with no hashtags
-     * where every number appears in the ball data. Returns null on failure.
+     * where every number appears in the ball data and every event matches
+     * this ball. Returns null on failure.
      */
     String validate(String raw, BallView ball) {
         if (raw == null) {
@@ -222,23 +271,117 @@ public class CommentaryService {
                 return null;
             }
         }
+        if (!eventsMatch(line, ball) || !namesMatch(line, ball) || !numbersMatch(line, ball)) {
+            return null;
+        }
         return line;
     }
 
+    private boolean eventsMatch(String line, BallView ball) {
+        if (OVER_WORD.matcher(line).find()) {
+            return false;
+        }
+        ExtraType extra = ball.extraType() == null ? ExtraType.NONE : ball.extraType();
+        if (!ball.wicket() && WICKET_WORDS.matcher(line).find()) {
+            return false;
+        }
+        if (ball.runs() != 4 && FOUR_WORDS.matcher(line).find()) {
+            return false;
+        }
+        if (ball.runs() != 6 && SIX_WORDS.matcher(line).find()) {
+            return false;
+        }
+        if (extra != ExtraType.WIDE && WIDE_WORD.matcher(line).find()) {
+            return false;
+        }
+        if (extra != ExtraType.NOBALL && NO_BALL_WORD.matcher(line).find()) {
+            return false;
+        }
+        if (extra != ExtraType.BYE && extra != ExtraType.LEGBYE
+                && BYE_WORD.matcher(line).find()) {
+            return false;
+        }
+        if (ball.wicket() && !mentionsDismissalOrBatter(line, ball)) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean mentionsDismissalOrBatter(String line, BallView ball) {
+        if (DISMISSAL_WORDS.matcher(line).find()) {
+            return true;
+        }
+        String kind = ball.wicketKind();
+        if (kind != null && !kind.isBlank()
+                && line.toLowerCase(java.util.Locale.ROOT)
+                        .contains(kind.toLowerCase(java.util.Locale.ROOT))) {
+            return true;
+        }
+        String lower = line.toLowerCase(java.util.Locale.ROOT);
+        for (String token : nameTokens(ball.batter())) {
+            if (token.length() >= 2
+                    && Pattern.compile("\\b" + Pattern.quote(token) + "\\b")
+                            .matcher(lower).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean namesMatch(String line, BallView ball) {
+        Set<String> allowedNames = new java.util.HashSet<>();
+        allowedNames.addAll(nameTokens(ball.batter()));
+        allowedNames.addAll(nameTokens(ball.bowler()));
+        Matcher matcher = CAPITALISED.matcher(line);
+        while (matcher.find()) {
+            if (!allowedNames.contains(normaliseName(matcher.group()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<String> nameTokens(String name) {
+        List<String> tokens = new ArrayList<>();
+        if (name == null) {
+            return tokens;
+        }
+        for (String part : name.trim().split("\\s+")) {
+            String token = normaliseName(part);
+            if (!token.isEmpty()) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private static String normaliseName(String value) {
+        return value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+    }
+
+    private boolean numbersMatch(String line, BallView ball) {
+        String lower = line.toLowerCase(java.util.Locale.ROOT);
+        Matcher matcher = WORD.matcher(lower);
+        while (matcher.find()) {
+            Integer value = NUMBER_WORDS.get(matcher.group());
+            if (value != null && value != ball.runs()) {
+                return false;
+            }
+        }
+        if (SINGLE_WORD.matcher(line).find() && ball.runs() != 1) {
+            return false;
+        }
+        if (DOT_OR_NO_RUN.matcher(line).find()
+                && !(ball.runs() == 0 && !ball.wicket())) {
+            return false;
+        }
+        return true;
+    }
+
     private Set<String> allowedNumbers(BallView ball) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("over", ball.over());
-        data.put("ballInOver", ball.ballInOver());
-        data.put("batter", ball.batter());
-        data.put("bowler", ball.bowler());
-        data.put("runs", ball.runs());
-        data.put("extraType", ball.extraType() == null ? null : ball.extraType().value());
-        data.put("extraRuns", ball.extraRuns());
-        data.put("wicket", ball.wicket());
-        data.put("wicketKind", ball.wicketKind());
         String text;
         try {
-            text = objectMapper.writeValueAsString(data);
+            text = objectMapper.writeValueAsString(ballData(ball));
         } catch (Exception ex) {
             text = "";
         }
