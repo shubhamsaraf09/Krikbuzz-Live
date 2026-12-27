@@ -17,14 +17,20 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Prediction submission and the "open over" rule.
  *
- * <p>The open over is the next over that has not started:
- * - no balls yet: innings 1, over 0;
- * - last stored ball's innings is complete: next innings, over 0;
- * - otherwise: last stored ball's over + 1.
+ * <p>The current innings is the innings of the last stored ball, or the next
+ * innings when the last stored innings is complete (10 wickets or 20 overs);
+ * with no balls it is innings 1. In that innings the last started over is the
+ * highest over_number stored so far, or -1 when no over has started yet.
  *
- * <p>Any over that has started or completed, in the current or an earlier
- * innings, is locked (409 "over is locked"). Only invalid input and overs
- * beyond the next open over return 400.</p>
+ * <p>A fan may predict ANY over in the current innings that has not started
+ * (over > last started over, up to 19). Started or completed overs and earlier
+ * innings are locked (409 "over is locked"). An invalid bucket, an over above
+ * 19 or a later innings returns 400. The DB unique constraint returns 409 for a
+ * duplicate prediction.
+ *
+ * <p>The open over for /predictions/open is still the next over that has not
+ * started: no balls -> innings 1 over 0; complete innings -> next innings over
+ * 0; otherwise last started over + 1.</p>
  */
 @Service
 public class PredictionService {
@@ -74,13 +80,15 @@ public class PredictionService {
 
         int innings = request.innings();
         int over = request.over();
-        OpenOver open = computeOpenOver(matchId);
-        if (innings < open.innings()
-                || (innings == open.innings() && over < open.over())) {
+        CurrentOver current = currentOver(matchId);
+        if (innings < current.innings()) {
             throw new ApiException(HttpStatus.CONFLICT, "over is locked");
         }
-        if (innings > open.innings() || over > open.over() || !open.open()) {
+        if (innings > current.innings()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "over is too far ahead");
+        }
+        if (over <= current.lastStartedOver()) {
+            throw new ApiException(HttpStatus.CONFLICT, "over is locked");
         }
 
         User user = users.findByEmail(email)
@@ -108,30 +116,34 @@ public class PredictionService {
     }
 
     private OpenOver computeOpenOver(String matchId) {
+        CurrentOver current = currentOver(matchId);
+        int nextOver = current.lastStartedOver() + 1;
+        boolean open = nextOver >= 0 && nextOver <= MAX_OVER;
+        return new OpenOver(current.innings(), nextOver, open);
+    }
+
+    /**
+     * Current innings and the last over that has started in it (-1 when no over
+     * has started yet in that innings).
+     */
+    private CurrentOver currentOver(String matchId) {
         Optional<Ball> lastOpt = balls.findTopByMatchIdOrderBySeqDesc(matchId);
         if (lastOpt.isEmpty()) {
-            return new OpenOver(1, 0, true);
+            return new CurrentOver(1, -1);
         }
-        Ball last = lastOpt.get();
-        int lastInnings = last.getInnings();
-        int lastOver = last.getOverNumber();
+        int innings = lastOpt.get().getInnings();
         List<Ball> inningsBalls =
-                balls.findByMatchIdAndInningsOrderBySeqAsc(matchId, lastInnings);
-        InningsState state = new InningsState(lastInnings);
+                balls.findByMatchIdAndInningsOrderBySeqAsc(matchId, innings);
+        InningsState state = new InningsState(innings);
+        int lastStartedOver = -1;
         for (Ball ball : inningsBalls) {
             state.addDelivery(ball.getTotalRuns(), ball.isWicket(), ball.isLegalBall());
+            lastStartedOver = Math.max(lastStartedOver, ball.getOverNumber());
         }
-        int innings;
-        int over;
         if (state.complete()) {
-            innings = lastInnings + 1;
-            over = 0;
-        } else {
-            innings = lastInnings;
-            over = lastOver + 1;
+            return new CurrentOver(innings + 1, -1);
         }
-        boolean open = over >= 0 && over <= MAX_OVER;
-        return new OpenOver(innings, over, open);
+        return new CurrentOver(innings, lastStartedOver);
     }
 
     private void requireMatch(String matchId) {
@@ -142,5 +154,9 @@ public class PredictionService {
 
     /** innings/over are the next open over, or the first over after a finished innings. */
     private record OpenOver(int innings, int over, boolean open) {
+    }
+
+    /** Current innings and its last started over, or -1 when none has started. */
+    private record CurrentOver(int innings, int lastStartedOver) {
     }
 }

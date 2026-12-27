@@ -214,19 +214,58 @@ class PredictionApiTest {
         }
         balls.save(ball(id, 7, 1, 1, 1, 0, ExtraType.NONE, 0, false, true));
 
-        postPredictionExpect(id, token, 1, 0, "0-5", 409); // completed over
-        postPredictionExpect(id, token, 1, 1, "0-5", 409); // started over
-        postPredictionExpect(id, token, 1, 3, "0-5", 400); // too far ahead
-        postPredictionExpect(id, token, 1, 20, "0-5", 400); // over > 19
-        postPredictionExpect(id, token, 2, 0, "0-5", 400); // future innings
-        postPredictionExpect(id, token, 1, 2, "0-5", 201); // open over
-
         mockMvc.perform(post("/api/matches/{id}/predictions", id)
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"innings\":1,\"over\":1,\"bucket\":\"0-5\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("over is locked"));
+
+        postPredictionExpect(id, token, 1, 0, "0-5", 409); // completed over
+        postPredictionExpect(id, token, 1, 1, "0-5", 409); // started over
+        postPredictionExpect(id, token, 1, 2, "0-5", 201); // next over
+        postPredictionExpect(id, token, 1, 10, "6-10", 201); // later unstarted over
+        postPredictionExpect(id, token, 1, 19, "11+", 201); // last possible over
+        postPredictionExpect(id, token, 1, 20, "0-5", 400); // over > 19
+        postPredictionExpect(id, token, 2, 0, "0-5", 400); // later innings
+    }
+
+    @Test
+    void anyUnstartedOverInCurrentInningsIsAllowed() throws Exception {
+        String id = newMatch();
+        String token = signup("Ahead Fan");
+        // No balls yet: every over 0..19 of innings 1 has not started.
+        postPredictionExpect(id, token, 1, 0, "0-5", 201);
+        postPredictionExpect(id, token, 1, 5, "6-10", 201);
+        postPredictionExpect(id, token, 1, 19, "11+", 201);
+        postPredictionExpect(id, token, 1, 20, "0-5", 400);
+        postPredictionExpect(id, token, 2, 0, "0-5", 400);
+
+        // Duplicate on a future over is still 409 from the unique constraint.
+        mockMvc.perform(post("/api/matches/{id}/predictions", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"innings\":1,\"over\":5,\"bucket\":\"0-5\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("already predicted"));
+
+        // Once over 0 starts, over 0 is locked but 1..19 stay open.
+        balls.save(ball(id, 1, 1, 0, 1, 0, ExtraType.NONE, 0, false, true));
+        mockMvc.perform(post("/api/matches/{id}/predictions", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"innings\":1,\"over\":0,\"bucket\":\"0-5\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("over is locked"));
+        postPredictionExpect(id, token, 1, 1, "0-5", 201);
+        postPredictionExpect(id, token, 1, 12, "11+", 201);
+
+        // /predictions/open still returns the next over.
+        mockMvc.perform(get("/api/matches/{id}/predictions/open", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.innings").value(1))
+                .andExpect(jsonPath("$.over").value(1))
+                .andExpect(jsonPath("$.open").value(true));
     }
 
     @Test
@@ -247,9 +286,11 @@ class PredictionApiTest {
 
         String token = signup("Next Innings Fan");
         postPredictionExpect(id, token, 2, 0, "6-10", 201);
+        postPredictionExpect(id, token, 2, 7, "11+", 201); // any unstarted over
         // A finished over in an earlier innings is also locked.
         postPredictionExpect(id, token, 1, 1, "6-10", 409);
         postPredictionExpect(id, token, 1, 0, "6-10", 409);
+        postPredictionExpect(id, token, 1, 5, "6-10", 409);
     }
 
     @Test
