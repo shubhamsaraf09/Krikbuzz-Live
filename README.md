@@ -5,6 +5,21 @@ native WebSocket at `/ws` and the React frontend on the same origin. Free stack:
 Render (Docker), Neon Postgres, UptimeRobot keep-alive, Groq + Gemini with
 template fallbacks.
 
+**Live app:** https://krikbuzz-live-i3k8.onrender.com
+
+**Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) has the component and reconnect
+replay sequence diagrams, the data model, WebSocket message types, request order,
+AI grounding, trade-offs, scaling notes at 100,000 fans and known limitations.
+
+## Try it in 60 seconds
+
+1. Open https://krikbuzz-live-i3k8.onrender.com and wait for the live score to load (the first request can take a few seconds on Render's free instance).
+2. Watch the score, "This over" strip, ball feed and commentary update every ~2.5 s.
+3. Tap Predict, sign up with any email and a password of 6 or more characters, pick a runs bucket for an over and submit.
+4. Open Chat, send a message and see it appear live (5 messages per 10 s per user).
+5. Open Ask, tap a quick question or use the mic, and read the answer from recorded deliveries.
+6. Go offline, then back online, to see the offline scoreboard and the "Reconnecting..." banner; the feed catches up with no gaps.
+
 **Summary (3 lines, under 600 characters):**
 Krikbuzz Live is a real-time cricket match centre. One Spring Boot 3 / Java 21 jar serves the REST API, a native WebSocket at /ws and the built React UI on one origin.
 Every ball is stored under a per-match seq and replayed race-safely on reconnect; fans predict over buckets, chat with moderation, read async AI commentary and ask grounded questions.
@@ -30,6 +45,112 @@ flowchart LR
 One deployable: the Docker multi-stage build compiles the frontend, copies it
 into the jar's static resources, and Spring Boot serves `/api/*`, `/ws` and the
 SPA fallback from the same origin. No CORS, no separate frontend host.
+
+## Setup
+
+Local runs use in-memory H2 in PostgreSQL mode when `DATABASE_URL` is empty.
+`JWT_SECRET` (32+ characters) is required at startup. `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` are optional and seed the admin account. `.env.example` lists
+every supported variable (`DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL`,
+`ADMIN_PASSWORD`, `GROQ_API_KEY`, `GEMINI_API_KEY`, model names, provider order,
+commentary, Ask, chat, simulator and retention settings). The app reads real
+environment variables; it does not load `.env` by itself. Never commit secrets.
+
+**Backend (PowerShell, repo root):**
+
+```powershell
+$env:JWT_SECRET = "local-dev-secret-at-least-32-characters-long"
+$env:ADMIN_EMAIL = "admin@example.com"
+$env:ADMIN_PASSWORD = "AdminPass123!"
+cd backend
+mvn spring-boot:run
+```
+
+**Backend (bash, repo root):**
+
+```bash
+cd backend
+JWT_SECRET=local-dev-secret-at-least-32-characters-long \
+ADMIN_EMAIL=admin@example.com \
+ADMIN_PASSWORD='AdminPass123!' \
+  mvn spring-boot:run
+```
+
+The API is at http://localhost:8080 (`/api/health` returns `{"status":"ok"}`).
+Do not set `PORT` locally. To use Neon Postgres instead of H2, set
+`DATABASE_URL` to the direct (no `-pooler`) connection string with
+`sslmode=require`; Flyway migrates on boot.
+
+**Frontend dev server (second terminal):**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` and `/ws` to
+`http://localhost:8080`. With no backend, the page shows its error state.
+
+**Tests and build:**
+
+```bash
+cd backend && mvn test            # Windows wrapper: mvnw.cmd test
+cd frontend && npm run test
+cd frontend && npm run build
+```
+
+## Test logins
+
+- **Admin:** `ADMIN_EMAIL` / `ADMIN_PASSWORD` (the values you set in the
+  environment; a throwaway account for this demo, seeded on startup when both
+  are set and the password is at least 8 characters). No admin credentials are
+  committed to this repo.
+- **Fans:** sign up in the app with any email and a password of 6 to 72
+  characters. Signup always creates a fan; a role in the request body is
+  ignored.
+
+## Feature status
+
+| Item | Feature | Status |
+| --- | --- | --- |
+| M1 | Auth, JWT, roles (fan/admin), admin seed | Done |
+| M2 | Live feed, per-match `seq`, scoreboard maths | Done |
+| M3 | Realtime WebSocket hub, race-safe `since` replay, reconnect banner | Done |
+| M4 | Predictions, locking, scoring, live leaderboard | Done |
+| M5 | Chat, rate limit 5/10 s, AI moderation + keyword fallback | Done |
+| M6a | Async AI commentary with queue, token bucket and template fallback | Done |
+| M6b | Ask the match with deterministic facts, refusals and grounding | Done |
+| M7 | Mobile-first React UI, loading/empty/error states, a11y | Done |
+| G1 | 2 hub instances + Redis pub/sub (Upstash) | Not done |
+| G2 | AI innings summary with 3 highlights | Not done |
+| Bonus | Voice Ask via the browser Web Speech API | Done |
+| Bonus | PWA with offline scorecard (manifest + service worker) | Done |
+| Bonus | Server-side wicket push notifications | Not done |
+
+Plain truth: **G1 Redis pub/sub, G2 innings summary and server-side wicket push
+are NOT implemented.** Voice Ask and the offline PWA scoreboard are done.
+
+Plans for the three items that are not done:
+
+- **G1 Redis pub/sub:** `MatchHub` is already an interface with an in-memory
+  `LocalMatchHub`. Add a Redis pub/sub implementation so each node publishes
+  every ball/control message to a per-match channel and fans incoming messages
+  out to its own clients, then run several WebSocket nodes behind a load
+  balancer. Also move the chat/Ask rate limits, commentary token bucket and LLM
+  circuit breakers to Redis so limits stay global.
+- **G2 innings summary:** when an innings completes (10 wickets or 20 overs),
+  compute deterministic facts in code (score, top scorer, best bowler, extras,
+  key deliveries), have the LLM phrase 3 highlights from those facts only, use a
+  template fallback, store the summary and push it as a control message.
+- **Server-side wicket push:** add free Web Push with VAPID keys, a push
+  subscription endpoint and a service worker `push` handler, and send a
+  notification from the server when a wicket ball is stored. Today wickets only
+  update open pages and ARIA live regions.
+
+## AI usage log
+
+I used AI tools openly in this project. Planning: I used Claude (Anthropic) to analyse the challenge brief, choose the architecture, and write the master spec (knowledge.md) and the phase prompts (PHASES.md), both committed in this repo. Code: I used Freebuff (Codebuff) to generate the backend and frontend code phase by phase from those prompts. Review: after each phase I had the repository reviewed with Claude; reviews changed the design several times, for example serving the React build from the Spring Boot app because Vercel cannot host WebSockets, fixing the WebSocket origin check behind Render's proxy, moving chat moderation outside the database transaction, changing the simulator to a fixed rate so a ball is emitted at least every 3 seconds, making the service worker network-first for index.html, and fixing the Ask rate-limit key behind a proxy. Verification I did myself: ran the backend and frontend test suites, ran the app locally and against Neon Postgres, made manual API calls in PowerShell, ran the smoke script and the 50-client load test against the live site, and tested the UI on a phone.
 
 ## How replay works
 
@@ -73,12 +194,16 @@ once and prefers the server score when it differs from the derived one.
 
 ## How predictions are locked and scored
 
-Before each over starts a fan submits one prediction for the next over's runs
-bucket (`0-5`, `6-10`, `11+`). A prediction locks when that over starts (its
-first ball is stored): late attempts are rejected, and a DB unique constraint on
-user + match + innings + over returns 409 for a duplicate. When the over
-completes the scoring sweep awards 10 points for the exact bucket, 3 points for
-an adjacent bucket (`0-5` next to `6-10`, `6-10` next to `11+`), and 0 otherwise.
+A fan submits one prediction for the runs bucket (`0-5`, `6-10`, `11+`) of any
+over in the current innings that has not started yet (over greater than the last
+started over, up to 19). A prediction locks when that over starts (its first
+ball is stored): started or completed overs and earlier innings return 409
+`over is locked`. An invalid bucket, an over above 19 or a later innings returns
+400. `GET /api/matches/:id/predictions/open` still returns the next over. A DB
+unique constraint on user + match + innings + over returns 409 `already
+predicted` for a duplicate. When the over completes the scoring sweep awards 10
+points for the exact bucket, 3 points for an adjacent bucket (`0-5` next to
+`6-10`, `6-10` next to `11+`), and 0 otherwise.
 The live leaderboard is served by `GET /api/matches/:id/leaderboard` and pushed
 over the same WebSocket as `{"type":"leaderboard"}`.
 
