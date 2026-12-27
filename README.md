@@ -102,13 +102,17 @@ cd frontend && npm run build
 
 ## Test logins
 
-- **Admin:** `ADMIN_EMAIL` / `ADMIN_PASSWORD` (the values you set in the
-  environment; a throwaway account for this demo, seeded on startup when both
-  are set and the password is at least 8 characters). No admin credentials are
-  committed to this repo.
-- **Fans:** sign up in the app with any email and a password of 6 to 72
-  characters. Signup always creates a fan; a role in the request body is
-  ignored.
+These are throwaway accounts for this demo only, created for reviewers.
+
+| Role | Email | Password | What to try |
+|---|---|---|---|
+| Admin | admin@gmail.com | admin@123 | POST /api/matches/demo/simulate (admin only, returns 200; a fan gets 403) |
+| Fan | fan@krikbuzz.demo | FanDemo123 | Predictions, chat, Ask |
+
+You can also sign up in the app with any email and a password of 6 to 72 characters.
+Signup always creates a fan; a role in the request body is ignored. The admin account is
+seeded at startup from the ADMIN_EMAIL and ADMIN_PASSWORD environment variables
+(password of at least 8 characters).
 
 ## Feature status
 
